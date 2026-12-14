@@ -1,23 +1,32 @@
-//! FFmpeg capture supervisor
+//! Standalone FFmpeg capture supervisor, for dev and test (`--capture test|kmsgrab`).
 //!
-//! Spawns FFmpeg with kmsgrab → VAAPI H.264 → RTP output to localhost.
-//! Monitors the process and auto-restarts when Gamescope changes the
-//! DRM framebuffer format (which kills kmsgrab).
+//! In the plugin the Python engine runs FFmpeg and this stays off
+//! (`--capture none`). When on, it spawns FFmpeg (kmsgrab → VAAPI H.264, or a
+//! test pattern → libx264) with RTP output to the first stream's localhost
+//! port, which the stream ingest owns. It restarts FFmpeg when it exits, and
+//! kills it when Gamescope changes the DRM framebuffer format (which breaks
+//! kmsgrab).
 //!
-//! Future v2: Replace FFmpeg with direct DRM/KMS + VAAPI via libdrm/libva FFI.
+//! Future v2: replace FFmpeg with native capture (docs/specs/native-pipewire-capture.md).
 
 use std::process::Stdio;
-use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::net::UdpSocket;
 use tokio::process::{Child, Command};
-use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
-use crate::stats::PipelineStats;
-
-const RTP_RECV_PORT: u16 = 5004;
 const MAX_RESTARTS: u32 = 500;
+/// RTP payloads stay under a Wi-Fi MTU (EXPERIMENT.md). `PRYSM_RTP_PKT_SIZE` overrides it.
+const DEFAULT_PKT_SIZE: &str = "1200";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum CaptureMode {
+    /// No FFmpeg: RTP comes from outside (the Python engine).
+    None,
+    /// Test pattern encoded by libx264 (H.264 High), runs on any machine.
+    Test,
+    /// kmsgrab + h264_vaapi, the Deck path.
+    Kmsgrab,
+}
 
 #[derive(Debug, Clone)]
 pub struct QualityPreset {
@@ -70,18 +79,17 @@ impl QualityPreset {
     }
 }
 
-/// Experiment switches for the black-screen investigation (environment variables):
+/// Experiment switches from the black-screen investigation (environment variables):
 ///
-///   PRYSM_TEST_SOURCE=1    test pattern + libx264 (High profile) instead of
-///                          kmsgrab + VAAPI, so the engine runs on any machine
-///   PRYSM_INBAND_PARAMS=1  repeat SPS/PPS before every keyframe (suspect 1)
-///   PRYSM_RTP_PKT_SIZE=N   cap RTP packets at N bytes, e.g. 1200 (suspect 2)
-fn env_flag(name: &str) -> bool {
+///   PRYSM_TEST_SOURCE=1    same as `--capture test` when `--capture` is `none`
+///   PRYSM_INBAND_PARAMS=1  repeat SPS/PPS before every keyframe
+///   PRYSM_RTP_PKT_SIZE=N   cap RTP packets at N bytes (default 1200)
+pub fn env_flag(name: &str) -> bool {
     std::env::var(name).map(|v| v == "1").unwrap_or(false)
 }
 
-/// Build the FFmpeg command that outputs RTP to localhost UDP.
-fn build_ffmpeg_cmd(preset: &QualityPreset, _audio: bool) -> Vec<String> {
+/// Build the FFmpeg command that outputs RTP to `127.0.0.1:<port>`.
+fn build_ffmpeg_cmd(mode: CaptureMode, preset: &QualityPreset, port: u16) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "ffmpeg".into(),
         "-y".into(),
@@ -91,7 +99,7 @@ fn build_ffmpeg_cmd(preset: &QualityPreset, _audio: bool) -> Vec<String> {
         "low_delay".into(),
     ];
 
-    if env_flag("PRYSM_TEST_SOURCE") {
+    if mode == CaptureMode::Test {
         // Same shape of stream as h264_vaapi (H.264 High, no B-frames, 1 s GOP)
         args.extend([
             "-re".into(),
@@ -151,27 +159,23 @@ fn build_ffmpeg_cmd(preset: &QualityPreset, _audio: bool) -> Vec<String> {
         args.extend(["-bsf:v".into(), "dump_extra=freq=keyframe".into()]);
     }
 
-    // Output: raw H.264 RTP to localhost (prysm-engine reads and relays to WebRTC)
-    let url = match std::env::var("PRYSM_RTP_PKT_SIZE") {
-        Ok(size) => format!("rtp://127.0.0.1:{RTP_RECV_PORT}?pkt_size={size}"),
-        Err(_) => format!("rtp://127.0.0.1:{RTP_RECV_PORT}"),
-    };
+    // Output: H.264 RTP to the stream's ingest port on localhost
+    let pkt_size =
+        std::env::var("PRYSM_RTP_PKT_SIZE").unwrap_or_else(|_| DEFAULT_PKT_SIZE.to_string());
     args.extend([
         "-f".into(),
         "rtp".into(),
         "-flush_packets".into(),
         "1".into(),
-        "-sdp_file".into(),
-        "/tmp/prysm/stream.sdp".into(),
-        url,
+        format!("rtp://127.0.0.1:{port}?pkt_size={pkt_size}"),
     ]);
 
     args
 }
 
 /// Spawn FFmpeg process.
-fn spawn_ffmpeg(preset: &QualityPreset, audio: bool) -> anyhow::Result<Child> {
-    let args = build_ffmpeg_cmd(preset, audio);
+fn spawn_ffmpeg(mode: CaptureMode, preset: &QualityPreset, port: u16) -> anyhow::Result<Child> {
+    let args = build_ffmpeg_cmd(mode, preset, port);
     tracing::info!("FFmpeg cmd: {}", args.join(" "));
 
     let child = Command::new(&args[0])
@@ -188,51 +192,18 @@ fn spawn_ffmpeg(preset: &QualityPreset, audio: bool) -> anyhow::Result<Child> {
     Ok(child)
 }
 
-/// Start the capture supervisor + RTP receiver.
-///
-/// Returns a broadcast receiver for RTP packets and a join handle for the supervisor task.
-pub async fn start_capture_supervisor(
+/// Start the FFmpeg supervisor: FFmpeg sends RTP to `127.0.0.1:<port>`, and
+/// is restarted whenever it exits. Not called for `CaptureMode::None`.
+pub fn start_capture_supervisor(
+    mode: CaptureMode,
     preset: QualityPreset,
-    audio: bool,
-    stats: Arc<PipelineStats>,
-) -> anyhow::Result<(broadcast::Receiver<Vec<u8>>, JoinHandle<()>)> {
-    // Broadcast channel: FFmpeg → RTP packets → all WebRTC peers
-    // Large buffer to handle keyframe bursts (IDR can be 50+ packets)
-    let (tx, rx) = broadcast::channel::<Vec<u8>>(2048);
-
-    // UDP socket to receive RTP from FFmpeg
-    let sock = UdpSocket::bind(format!("127.0.0.1:{RTP_RECV_PORT}")).await?;
-    tracing::info!("RTP receiver listening on 127.0.0.1:{RTP_RECV_PORT}");
-
-    // Spawn the RTP reader task
-    let tx_rtp = tx.clone();
-    let rtp_stats = stats.clone();
+    port: u16,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let mut buf = vec![0u8; 65536];
-        loop {
-            match sock.recv(&mut buf).await {
-                Ok(n) if n > 0 => {
-                    rtp_stats.rtp_packets_recv.inc();
-                    rtp_stats.rtp_bytes_recv.add(n as u64);
-                    let _ = tx_rtp.send(buf[..n].to_vec());
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    rtp_stats.rtp_recv_errors.inc();
-                    tracing::warn!("RTP recv error: {e}");
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                }
-            }
-        }
-    });
-
-    // Spawn the FFmpeg supervisor task
-    let sup_stats = stats.clone();
-    let handle = tokio::spawn(async move {
         let mut restart_count: u32 = 0;
 
         loop {
-            let mut child = match spawn_ffmpeg(&preset, audio) {
+            let mut child = match spawn_ffmpeg(mode, &preset, port) {
                 Ok(c) => c,
                 Err(e) => {
                     tracing::error!("Failed to spawn FFmpeg: {e}");
@@ -266,7 +237,6 @@ pub async fn start_capture_supervisor(
                             match line {
                                 Ok(Some(l)) if l.contains("framebuffer format changed") => {
                                     tracing::warn!("Gamescope format change detected — killing FFmpeg");
-                                    sup_stats.ffmpeg_format_changes.inc();
                                     let _ = child.kill().await;
                                     break;
                                 }
@@ -283,12 +253,27 @@ pub async fn start_capture_supervisor(
             }
 
             restart_count += 1;
-            sup_stats.ffmpeg_restarts.inc();
             tracing::info!("Restarting FFmpeg (attempt {restart_count})");
             // Brief pause before restart
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
-    });
+    })
+}
 
-    Ok((rx, handle))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ffmpeg_sends_rtp_to_the_stream_port() {
+        let preset = QualityPreset::from_name("720p30");
+        let args = build_ffmpeg_cmd(CaptureMode::Test, &preset, 5006);
+        assert!(args.contains(&"testsrc2=size=1280x720:rate=30".to_string()));
+        let url = args.last().unwrap();
+        assert!(url.starts_with("rtp://127.0.0.1:5006?pkt_size="), "{url}");
+
+        let args = build_ffmpeg_cmd(CaptureMode::Kmsgrab, &preset, 5004);
+        assert!(args.contains(&"kmsgrab".to_string()));
+        assert!(args.contains(&"h264_vaapi".to_string()));
+    }
 }

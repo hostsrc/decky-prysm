@@ -55,14 +55,21 @@ In run A the browser also reported two track events, `video streams=1` then
 
 ## Run it yourself
 
+The runs above used the April engine. Since R2 the same check is:
+
 ```bash
 cd backend && cargo build
-PRYSM_TEST_SOURCE=1 PRYSM_RTP_PKT_SIZE=1200 ./target/debug/prysm-engine --port 7801
+./target/debug/prysm-engine --port 7801 --capture test --stream screen=5004 \
+  --viewer ../server/viewer.html
 # open http://localhost:7801/ in a browser
 ```
 
-The measuring scripts (headless Chrome over the DevTools protocol) are not in
-the repo; the numbers above are their output.
+`--capture test` replaces `PRYSM_TEST_SOURCE=1` (still accepted), RTP packets
+are capped at 1200 bytes by default (`PRYSM_RTP_PKT_SIZE` overrides it), and
+`PRYSM_INBAND_PARAMS=1` still adds `dump_extra`.
+
+The measuring scripts used for the table were not kept; `tests/e2e/rust_engine.sh`
+is the permanent version (two streams, headless Chrome over the DevTools protocol).
 
 ## Not tested
 
