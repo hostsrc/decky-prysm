@@ -208,10 +208,78 @@ impl StreamRegistry {
     }
 }
 
+/// Kernel receive buffer each RTP input asks for. A hardware-encoded keyframe
+/// reaches the engine as one burst of several hundred packets; at the Linux
+/// default (208 KiB, about 90 packets of 1200 bytes) the kernel drops most of
+/// it, and the viewer never gets a whole keyframe to start from.
+pub const INGEST_RECV_BUFFER: usize = 4 * 1024 * 1024;
+
 /// Binds the stream's RTP port on localhost only, so nobody on the LAN can
-/// inject video.
+/// inject video, with a receive buffer big enough for a keyframe burst.
 pub async fn bind_ingest(stream: &Stream) -> std::io::Result<UdpSocket> {
-    UdpSocket::bind(("127.0.0.1", stream.port)).await
+    let sock = std::net::UdpSocket::bind(("127.0.0.1", stream.port))?;
+    sock.set_nonblocking(true)?;
+    let sock = UdpSocket::from_std(sock)?;
+    let got = grow_recv_buffer(&sock, INGEST_RECV_BUFFER);
+    if got < INGEST_RECV_BUFFER {
+        tracing::warn!(
+            "{}: RTP receive buffer is {} KiB, below the {} KiB asked for; keyframes \
+             may be lost. Run as root or raise net.core.rmem_max.",
+            stream.name,
+            got / 1024,
+            INGEST_RECV_BUFFER / 1024
+        );
+    }
+    Ok(sock)
+}
+
+/// Asks for a `want`-byte receive buffer and returns the size the kernel
+/// reports afterwards (Linux reports double the bytes asked for).
+/// `SO_RCVBUFFORCE` ignores `net.core.rmem_max` but needs `CAP_NET_ADMIN`,
+/// which the plugin has as root; anyone else gets plain `SO_RCVBUF`, capped
+/// at `rmem_max`.
+pub fn grow_recv_buffer(sock: &UdpSocket, want: usize) -> usize {
+    let want_c = libc::c_int::try_from(want).unwrap_or(libc::c_int::MAX);
+    #[cfg(target_os = "linux")]
+    let forced = set_int_sockopt(sock, libc::SO_RCVBUFFORCE, want_c);
+    #[cfg(not(target_os = "linux"))]
+    let forced = false;
+    if !forced {
+        set_int_sockopt(sock, libc::SO_RCVBUF, want_c);
+    }
+    let mut got: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+    // SAFETY: the fd stays open for the borrow of `sock`; `got` and `len`
+    // are valid for writes and `len` holds `got`'s size.
+    let rc = unsafe {
+        libc::getsockopt(
+            std::os::fd::AsRawFd::as_raw_fd(sock),
+            libc::SOL_SOCKET,
+            libc::SO_RCVBUF,
+            (&mut got as *mut libc::c_int).cast(),
+            &mut len,
+        )
+    };
+    if rc == 0 {
+        usize::try_from(got).unwrap_or(0)
+    } else {
+        0
+    }
+}
+
+fn set_int_sockopt(sock: &UdpSocket, opt: libc::c_int, value: libc::c_int) -> bool {
+    // SAFETY: the fd stays open for the borrow of `sock`; `value` lives for
+    // the call and the length passed is its size.
+    let rc = unsafe {
+        libc::setsockopt(
+            std::os::fd::AsRawFd::as_raw_fd(sock),
+            libc::SOL_SOCKET,
+            opt,
+            (&value as *const libc::c_int).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    rc == 0
 }
 
 /// Reads RTP from `sock` and writes it to the stream's track, which fans it
@@ -341,6 +409,38 @@ mod tests {
         }
         assert_eq!(stream.bytes(), rtp.len() as u64);
         assert!(stream.is_ready());
+    }
+
+    /// A keyframe from the GPU encoder arrives as one burst. Before the
+    /// receive buffer was enlarged, the Deck's kernel dropped 5108 packets
+    /// in 30 s on this socket and no browser ever decoded a frame.
+    #[tokio::test]
+    async fn ingest_holds_a_keyframe_burst() {
+        const PACKETS: usize = 2000; // 2.4 MB, over the Linux and macOS defaults
+        let probe = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let allowed = grow_recv_buffer(&probe, INGEST_RECV_BUFFER);
+        if allowed < INGEST_RECV_BUFFER {
+            // Unprivileged, with a small net.core.rmem_max: the engine warns at
+            // startup, and there is nothing this test can check.
+            eprintln!("skipped: receive buffers capped at {allowed} bytes");
+            return;
+        }
+        let stream = Stream::new("p1", 0);
+        let sock = bind_ingest(&stream).await.unwrap();
+        let addr = sock.local_addr().unwrap();
+        let tx = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let packet = [0u8; 1200];
+        for _ in 0..PACKETS {
+            tx.send_to(&packet, addr).unwrap();
+        }
+        let mut buf = [0u8; 2048];
+        let mut got = 0;
+        while let Ok(Ok(_)) =
+            tokio::time::timeout(Duration::from_millis(200), sock.recv(&mut buf)).await
+        {
+            got += 1;
+        }
+        assert_eq!(got, PACKETS, "packets lost from a {PACKETS}-packet burst");
     }
 
     #[tokio::test]
