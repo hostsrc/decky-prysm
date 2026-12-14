@@ -50,6 +50,15 @@ const ENGINE_OPTIONS = [
   { data: "mediamtx", label: "MediaMTX (fallback)" },
 ];
 
+// Long values (URLs, DNS names) wrap on their own full-width line.
+const ADDRESS_STYLE = { fontSize: "14px", wordBreak: "break-all" as const, whiteSpace: "normal" as const };
+
+function methodLabel(method: string | undefined, engine: string | undefined): string {
+  if (method === "mpegts") return "MPEG-TS";
+  if (method === "webrtc") return engine === "mediamtx" ? "WebRTC (MediaMTX)" : "WebRTC (Rust)";
+  return method ?? "";
+}
+
 function formatBytes(bytes: number): string {
   if (bytes > 1e9) return (bytes / 1e9).toFixed(1) + " GB";
   if (bytes > 1e6) return (bytes / 1e6).toFixed(1) + " MB";
@@ -137,8 +146,12 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
             : []
         ).map((address) => (
           <PanelSectionRow key={address.url}>
-            <Field label={address.label} description={address.name_url || undefined}>
-              {address.url}
+            {/* Below the label, full width: an inline URL was cut off at the panel's edge. */}
+            <Field label={address.label} childrenLayout="below">
+              <div style={ADDRESS_STYLE}>{address.url}</div>
+              {address.name_url && (
+                <div style={{ ...ADDRESS_STYLE, opacity: 0.7 }}>{address.name_url}</div>
+              )}
             </Field>
           </PanelSectionRow>
         ))}
@@ -161,8 +174,10 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
             </Field>
           </PanelSectionRow>
           <PanelSectionRow>
-            <Field label="Encoder">
-              {stats.capture_alive ? "Active" : "Down"} · {stats.quality} · {stats.method?.toUpperCase()}
+            <Field label="Encoder" childrenLayout="below">
+              <div style={ADDRESS_STYLE}>
+                {stats.capture_alive ? "Active" : "Down"} · {stats.quality} · {methodLabel(stats.method, settings.webrtc_engine)}
+              </div>
             </Field>
           </PanelSectionRow>
         </>
