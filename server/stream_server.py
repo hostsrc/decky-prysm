@@ -1,50 +1,133 @@
 #!/usr/bin/env python3
-"""
-Prysm Stream Server - kmsgrab → VAAPI H.264 → MPEG-TS → HTTP → mpegts.js
+"""Prysm's HTTP server on :7770. Runs as its own process, started by
+py_modules/prysm/engine.py (or by hand for testing).
 
-Dead simple. No WebRTC. No PipeWire portal. No Rust.
-Just FFmpeg piping MPEG-TS to an HTTP server.
+--mode mpegts (default)
+    Runs FFmpeg (kmsgrab → VAAPI H.264 → MPEG-TS), restarts it whenever it
+    exits, and copies its output to every browser on /stream.
+    /       mpegts_viewer.html (plays /stream with mpegts.js)
+    /stats  {"clients", "total_bytes", "ffmpeg_alive"}
+
+--mode webrtc
+    No FFmpeg here: the engine runs it next to MediaMTX. This only gives
+    viewers one address for the page and the WebRTC signalling.
+    /                       viewer.html (multi-stream viewer)
+    /api/streams            MediaMTX's streams (screen, p1..p8), Screen first
+    POST /whep/<name>       WHEP offer → MediaMTX, answer back
+    DELETE /whep-session/…  closes that WHEP session in MediaMTX
 """
 
+from __future__ import annotations
+
+import argparse
 import http.client
 import json
 import os
+import queue
 import re
-import signal
-import urllib.parse
-import socket
 import subprocess
 import sys
 import threading
 import time
-from http.server import HTTPServer, BaseHTTPRequestHandler
-from socketserver import ThreadingMixIn
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "py_modules"))  # shared code, as in main.py
 
-class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
-    daemon_threads = True
+from prysm import config  # noqa: E402
+from prysm.capture import capture_encode_args  # noqa: E402
 
-PORT = 7770
-QUALITY = "720p30"
-DRM_CARD = "/dev/dri/card0"
-RENDER_NODE = "/dev/dri/renderD128"
-FFMPEG_LOG = "/tmp/prysm/ffmpeg.log"
+MPEGTS_VIEWER_FILE = os.path.join(HERE, "mpegts_viewer.html")
+WEBRTC_VIEWER_FILE = os.path.join(HERE, "viewer.html")
+FFMPEG_LOG = config.log_path("ffmpeg.log")
 
-# --mode webrtc: no FFmpeg here. Serve the multi-stream viewer and relay WHEP
-# (WebRTC signalling) to MediaMTX, so viewers only ever talk to this port.
-MODE = "mpegts"
-MEDIAMTX_API = "http://127.0.0.1:9997"
-MEDIAMTX_WEBRTC = "http://127.0.0.1:8889"
-MULTI_VIEWER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "viewer.html")
+TS_CHUNK = 188 * 32           # 32 MPEG-TS packets per read
+CLIENT_QUEUE_CHUNKS = 100     # about 600 KB per viewer; a slow viewer loses the oldest data
 MAX_SDP_BYTES = 64 * 1024
-STREAM_NAME = r"(screen|p[1-8])"  # same names mediamtx.yml accepts
-WHEP_PATH = re.compile(rf"^/whep/{STREAM_NAME}$")
-WHEP_SESSION_LOCATION = re.compile(rf"^/?({STREAM_NAME}/whep/[A-Za-z0-9_-]+)$")
-WHEP_SESSION_PATH = re.compile(rf"^/whep-session/({STREAM_NAME}/whep/[A-Za-z0-9_-]+)$")
+
+WHEP_PATH = re.compile(rf"^/whep/{config.STREAM_NAME}$")
+WHEP_SESSION_LOCATION = re.compile(rf"^/?({config.STREAM_NAME}/whep/[A-Za-z0-9_-]+)$")
+WHEP_SESSION_PATH = re.compile(rf"^/whep-session/({config.STREAM_NAME}/whep/[A-Za-z0-9_-]+)$")
 
 
-def mediamtx_request(method, url, body=None, headers=None):
-    """Call MediaMTX on localhost. Returns (status, headers, body); 502 if it is down."""
+# ── MPEG-TS: FFmpeg → every connected browser ────────────────────────────────
+
+class Broadcaster:
+    """Runs FFmpeg and hands each chunk of its MPEG-TS output to every client queue."""
+
+    def __init__(self, quality: str, card: str, render: str) -> None:
+        self.cmd = [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
+            *capture_encode_args(quality, card, render),
+            "-f", "mpegts", "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1",
+            "pipe:1",
+        ]
+        self.proc: subprocess.Popen | None = None
+        self.total_bytes = 0
+        self._clients: set[queue.Queue] = set()
+        self._lock = threading.Lock()
+
+    @property
+    def ffmpeg_alive(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    @property
+    def client_count(self) -> int:
+        with self._lock:
+            return len(self._clients)
+
+    def subscribe(self) -> queue.Queue:
+        q: queue.Queue = queue.Queue(maxsize=CLIENT_QUEUE_CHUNKS)
+        with self._lock:
+            self._clients.add(q)
+        return q
+
+    def unsubscribe(self, q: queue.Queue) -> None:
+        with self._lock:
+            self._clients.discard(q)
+
+    def publish(self, chunk: bytes) -> None:
+        self.total_bytes += len(chunk)
+        with self._lock:
+            clients = list(self._clients)
+        for q in clients:
+            try:
+                q.put_nowait(chunk)
+            except queue.Full:  # slow viewer: drop its oldest chunk, keep it live
+                try:
+                    q.get_nowait()
+                    q.put_nowait(chunk)
+                except (queue.Empty, queue.Full):
+                    pass
+
+    def run_forever(self) -> None:
+        restarts = 0
+        while True:
+            started = time.monotonic()
+            print(f"[ffmpeg] {' '.join(self.cmd)}")
+            os.makedirs(os.path.dirname(FFMPEG_LOG), exist_ok=True)
+            with open(FFMPEG_LOG, "a") as log:  # FFmpeg keeps its own copy of the fd
+                self.proc = subprocess.Popen(self.cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log)
+            while chunk := self.proc.stdout.read(TS_CHUNK):
+                self.publish(chunk)
+            restarts += 1
+            print(f"[ffmpeg] Exited ({self.proc.wait()}), restart #{restarts}")
+            # A quick restart recovers from Gamescope changing the framebuffer
+            # format. If FFmpeg cannot start at all (wrong device, no VAAPI
+            # H.264), back off instead of spinning and filling the log in /tmp.
+            time.sleep(0.5 if time.monotonic() - started > 5 else 5)
+
+    def stop(self) -> None:
+        if self.ffmpeg_alive:
+            self.proc.terminate()
+
+
+# ── WebRTC: talk to MediaMTX on localhost ────────────────────────────────────
+
+def mediamtx_request(method: str, url: str, body: bytes | None = None,
+                     headers: dict | None = None) -> tuple[int, dict, bytes]:
+    """Returns (status, headers, body); 502 if MediaMTX is not reachable."""
     parts = urllib.parse.urlsplit(url)
     conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
     try:
@@ -57,229 +140,125 @@ def mediamtx_request(method, url, body=None, headers=None):
         conn.close()
 
 
-def stream_label(name):
+def stream_label(name: str) -> str:
     return "Screen" if name == "screen" else f"Player {name[1:]}"
 
 
-def summarize_paths(items):
+def summarize_paths(items: list[dict]) -> list[dict]:
     """MediaMTX /v3/paths/list items → the streams the viewer can show, Screen first."""
-    streams = []
-    for item in items:
-        name = item.get("name", "")
-        if not re.fullmatch(STREAM_NAME, name):
-            continue
-        streams.append({
-            "name": name,
-            "label": stream_label(name),
+    streams = [
+        {
+            "name": item["name"],
+            "label": stream_label(item["name"]),
             "ready": bool(item.get("ready")),
             "viewers": len(item.get("readers") or []),
-        })
+        }
+        for item in items
+        if re.fullmatch(config.STREAM_NAME, item.get("name", ""))
+    ]
     return sorted(streams, key=lambda s: (s["name"] != "screen", s["name"]))
 
-# name: (max output height or None for the screen's own size, fps, bitrate kbps)
-PRESETS = {
-    "480p30":   (480, 30, 2500),
-    "720p30":   (720, 30, 5000),
-    "720p60":   (720, 60, 8000),
-    "1080p30":  (1080, 30, 8000),
-    "1080p60":  (1080, 60, 12000),
-    "1440p60":  (1440, 60, 20000),
-    "native60": (None, 60, 30000),
-}
-DEFAULT_QUALITY = "720p30"
 
+# ── HTTP ─────────────────────────────────────────────────────────────────────
 
-def scale_filter(height):
-    """kmsgrab frame → VAAPI NV12, keeping the screen's aspect ratio.
+class PrysmServer(ThreadingHTTPServer):
+    daemon_threads = True
 
-    The width follows the height (-2 = keep aspect, even number for H.264), so
-    a 16:10 Steam Deck stays 16:10 and a 16:9 TV stays 16:9. min(ih, height)
-    never upscales: 1080p on an 800p Deck stays 800p.
-    """
-    size = "" if height is None else f"w=-2:h=min(ih\\,{height}):"
-    return f"hwmap=derive_device=vaapi,scale_vaapi={size}format=nv12"
-
-
-def capture_encode_args(quality, card, render):
-    """kmsgrab capture + VAAPI H.264 encode arguments, without the output.
-
-    Shared by the MPEG-TS server here and the WebRTC path in main.py.
-    """
-    height, fps, br = PRESETS.get(quality, PRESETS[DEFAULT_QUALITY])
-    return [
-        "-fflags", "nobuffer",
-        "-flags", "low_delay",
-        "-device", card,
-        "-framerate", str(fps),
-        "-f", "kmsgrab", "-i", "-",
-        "-vaapi_device", render,
-        "-vf", scale_filter(height),
-        "-c:v", "h264_vaapi",
-        "-b:v", f"{br}k", "-maxrate", f"{br}k",
-        "-bufsize", f"{br // 2}k",
-        "-g", str(fps), "-bf", "0",
-    ]
-
-VIEWER_HTML = r"""<!DOCTYPE html>
-<html><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Prysm</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{background:#0a0a12;color:#e8e8f0;font-family:system-ui;overflow:hidden;height:100vh}
-video{width:100vw;height:100vh;object-fit:contain;background:#000}
-.bar{position:fixed;top:0;left:0;right:0;padding:10px 16px;background:linear-gradient(to bottom,rgba(0,0,0,.8),transparent);display:flex;justify-content:space-between;align-items:center;z-index:10;opacity:0;transition:opacity .3s}
-body:hover .bar{opacity:1}
-.logo{font-weight:800;font-size:1rem;background:linear-gradient(135deg,#a855f7,#3b82f6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-.pill{font-size:.78rem;padding:4px 10px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
-.d{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;animation:p 2s infinite}
-.d.on{background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.6)}
-.d.off{background:#ef4444;box-shadow:0 0 6px rgba(239,68,68,.4);animation:none}
-@keyframes p{0%,100%{opacity:1}50%{opacity:.5}}
-.btns{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:10px;padding:14px;background:linear-gradient(to top,rgba(0,0,0,.8),transparent);opacity:0;transition:opacity .3s;z-index:10}
-body:hover .btns{opacity:1}
-.btn{padding:8px 16px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(255,255,255,.07);color:#e8e8f0;font-size:.82rem;font-weight:600;cursor:pointer}
-.btn:hover{background:rgba(255,255,255,.12)}
-.dbg{position:fixed;bottom:50px;right:12px;z-index:20;font-size:.7rem;font-family:'SF Mono',monospace;color:rgba(255,255,255,.5);text-align:right;pointer-events:none;line-height:1.5}
-.dbg.show{color:rgba(255,255,255,.85);background:rgba(0,0,0,.6);padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.08);pointer-events:auto}
-.dbg-toggle{position:fixed;bottom:14px;right:12px;z-index:20;padding:6px 12px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(255,255,255,.05);color:rgba(255,255,255,.4);font-size:.7rem;cursor:pointer}
-.dbg-toggle:hover{color:rgba(255,255,255,.7);background:rgba(255,255,255,.1)}
-</style>
-</head><body>
-<div class="bar">
-<span class="logo">PRYSM</span>
-<span class="pill"><span class="d off" id="dot"></span><span id="st">Connecting...</span></span>
-</div>
-<video id="v" autoplay muted playsinline></video>
-<div class="btns">
-<button class="btn" onclick="v.muted=!v.muted;this.textContent=v.muted?'Unmute':'Mute'">Unmute</button>
-<button class="btn" onclick="document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()">Fullscreen</button>
-</div>
-<div class="dbg" id="dbg"></div>
-<button class="dbg-toggle" onclick="toggleDbg()">Stats</button>
-<script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.8.0/dist/mpegts.js"></script>
-<script>
-const v=document.getElementById('v'),st=document.getElementById('st'),dot=document.getElementById('dot'),dbg=document.getElementById('dbg');
-let dbgOn=false,player=null,startTime=Date.now(),bytesRecv=0;
-
-function toggleDbg(){dbgOn=!dbgOn;dbg.className=dbgOn?'dbg show':'dbg'}
-
-function fmt(n){return n>1e6?(n/1e6).toFixed(1)+'MB':n>1e3?(n/1e3).toFixed(0)+'KB':n+'B'}
-
-function updateStats(){
-if(!dbgOn)return;
-let lines=[];
-const up=((Date.now()-startTime)/1000).toFixed(0);
-lines.push('uptime: '+up+'s');
-
-// Server stats
-fetch(location.origin+'/stats').then(r=>r.json()).then(s=>{
-lines.push('server: '+(s.ffmpeg_alive?'capturing':'FFmpeg dead'));
-lines.push('clients: '+s.clients);
-lines.push('total: '+fmt(s.total_bytes));
-
-// Player stats
-if(player&&player.statisticsInfo){
-const si=player.statisticsInfo;
-lines.push('---');
-lines.push('speed: '+(si.speed||0).toFixed(0)+' KB/s');
-lines.push('dropped: '+(si.droppedFrames||0));
-lines.push('decoded: '+(si.decodedFrames||0));
-if(v.buffered&&v.buffered.length>0){
-const buf=v.buffered.end(v.buffered.length-1)-v.currentTime;
-lines.push('buffer: '+buf.toFixed(2)+'s');
-}
-if(v.videoWidth)lines.push('res: '+v.videoWidth+'x'+v.videoHeight);
-}
-dbg.innerHTML=lines.join('<br>');
-}).catch(()=>{dbg.innerHTML='stats error'});
-}
-
-setInterval(updateStats,1000);
-
-function go(){
-if(!mpegts.getFeatureList().mseLivePlayback){st.textContent='MSE not supported';return}
-player=mpegts.createPlayer({type:'mpegts',isLive:true,url:location.origin+'/stream'},{
-enableWorker:true,liveBufferLatencyChasing:true,
-liveBufferLatencyMaxLatency:1.5,liveBufferLatencyMinRemain:0.5,
-liveSync:true,liveSyncMaxLatency:1.2,liveSyncTargetLatency:0.8,
-liveSyncPlaybackRate:1.08,enableStashBuffer:false,stashInitialSize:384,
-autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:1,
-autoCleanupMinBackwardDuration:0.5});
-player.attachMediaElement(v);player.load();
-v.addEventListener('canplay',()=>{v.play();st.textContent='Live';dot.className='d on'});
-player.on(mpegts.Events.ERROR,(e,d)=>{
-st.textContent='Reconnecting...';dot.className='d off';
-console.error('mpegts error:',e,d);
-setTimeout(()=>{player.unload();player.load()},2000)});
-player.on(mpegts.Events.STATISTICS_INFO,(s)=>{bytesRecv=s.totalBytes||0});
-}
-go();
-v.addEventListener('click',()=>{v.muted=!v.muted});
-</script></body></html>"""
-
-# ── Globals ──
-ffmpeg_proc = None
-clients = []
-clients_lock = threading.Lock()
-total_bytes = 0
+    def __init__(self, port: int, mode: str, broadcaster: Broadcaster | None = None) -> None:
+        super().__init__(("0.0.0.0", port), Handler)
+        self.mode = mode
+        self.broadcaster = broadcaster
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, fmt, *args):
+    server: PrysmServer
+
+    def log_message(self, fmt, *args):  # quiet: one line per request would fill /tmp
         pass
 
-    def do_GET(self):
-        if MODE == "webrtc":
-            if self.path == "/api/streams":
-                self.serve_streams()
-            elif self.path in ("/", "/index.html"):
-                self.serve_multi_viewer()
-            else:
-                self.send_json(404, {"error": "not found"})
-        elif self.path == "/stream":
-            self.serve_stream()
-        elif self.path == "/stats":
-            self.serve_stats()
-        else:
-            self.serve_viewer()
+    # Routing
 
-    # ── WebRTC mode: multi-stream viewer + WHEP relay to MediaMTX ──
+    def do_GET(self):
+        routes = {
+            "webrtc": {"/": self.serve_webrtc_viewer, "/index.html": self.serve_webrtc_viewer,
+                       "/api/streams": self.serve_streams},
+            "mpegts": {"/stream": self.serve_stream, "/stats": self.serve_stats},
+        }[self.server.mode]
+        handler = routes.get(self.path)
+        if handler:
+            handler()
+        elif self.server.mode == "mpegts":
+            self.serve_file(MPEGTS_VIEWER_FILE)  # any other path shows the player
+        else:
+            self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
         m = WHEP_PATH.match(self.path)
-        if MODE != "webrtc" or not m:
+        if self.server.mode != "webrtc" or not m:
             return self.send_json(404, {"error": "not found"})
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_SDP_BYTES:
             return self.send_json(400, {"error": "bad offer"})
-        offer = self.rfile.read(length)
         status, headers, body = mediamtx_request(
-            "POST", f"{MEDIAMTX_WEBRTC}/{m.group(1)}/whep", offer, {"Content-Type": "application/sdp"})
+            "POST", f"{config.MEDIAMTX_WEBRTC}/{m.group(1)}/whep",
+            self.rfile.read(length), {"Content-Type": "application/sdp"})
         extra = {}
-        location = headers.get("Location", "")
-        session = WHEP_SESSION_LOCATION.match(location)
-        if session:  # /<name>/whep/<secret> → our relay path for DELETE
+        session = WHEP_SESSION_LOCATION.match(headers.get("Location", ""))
+        if session:  # MediaMTX's /<name>/whep/<id> → our relay path, for DELETE
             extra["Location"] = f"/whep-session/{session.group(1)}"
         self.send_bytes(status, body, headers.get("Content-Type", "application/sdp"), extra)
 
     def do_DELETE(self):
         m = WHEP_SESSION_PATH.match(self.path)
-        if MODE != "webrtc" or not m:
+        if self.server.mode != "webrtc" or not m:
             return self.send_json(404, {"error": "not found"})
-        status, _, body = mediamtx_request("DELETE", f"{MEDIAMTX_WEBRTC}/{m.group(1)}")
+        status, _, body = mediamtx_request("DELETE", f"{config.MEDIAMTX_WEBRTC}/{m.group(1)}")
         self.send_bytes(status, body, "text/plain")
 
-    def serve_multi_viewer(self):
+    # MPEG-TS mode
+
+    def serve_stream(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp2t")
+        self.send_header("Cache-Control", "no-cache, no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        broadcaster = self.server.broadcaster
+        q = broadcaster.subscribe()
+        print(f"[http] +client ({broadcaster.client_count} total)")
+        synced = False
         try:
-            with open(MULTI_VIEWER_FILE, "rb") as f:
-                body = f.read()
-        except OSError:
-            return self.send_json(500, {"error": "viewer.html missing"})
-        self.send_bytes(200, body, "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
+            while True:
+                try:
+                    chunk = q.get(timeout=5)
+                except queue.Empty:
+                    continue  # FFmpeg is restarting; keep the connection
+                if not synced:  # start at an MPEG-TS sync byte
+                    idx = chunk.find(b"\x47")
+                    if idx < 0:
+                        continue
+                    chunk, synced = chunk[idx:], True
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except OSError:  # viewer closed the page
+            pass
+        finally:
+            broadcaster.unsubscribe(q)
+            print(f"[http] -client ({broadcaster.client_count} total)")
+
+    def serve_stats(self):
+        b = self.server.broadcaster
+        self.send_json(200, {"clients": b.client_count, "total_bytes": b.total_bytes,
+                             "ffmpeg_alive": b.ffmpeg_alive},
+                       {"Access-Control-Allow-Origin": "*"})
+
+    # WebRTC mode
+
+    def serve_webrtc_viewer(self):
+        self.serve_file(WEBRTC_VIEWER_FILE)
 
     def serve_streams(self):
-        status, _, body = mediamtx_request("GET", f"{MEDIAMTX_API}/v3/paths/list")
+        status, _, body = mediamtx_request("GET", f"{config.MEDIAMTX_API}/v3/paths/list")
         if status != 200:
             return self.send_json(502, {"error": "MediaMTX API unavailable", "streams": []})
         try:
@@ -288,177 +267,55 @@ class Handler(BaseHTTPRequestHandler):
             items = []
         self.send_json(200, {"streams": summarize_paths(items)})
 
-    def send_json(self, status, obj):
-        self.send_bytes(status, json.dumps(obj).encode(), "application/json")
+    # Helpers
 
-    def send_bytes(self, status, body, content_type, extra_headers=None):
+    def serve_file(self, path: str):
+        try:
+            with open(path, "rb") as f:
+                body = f.read()
+        except OSError:
+            return self.send_json(500, {"error": f"{os.path.basename(path)} missing"})
+        self.send_bytes(200, body, "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
+
+    def send_json(self, status: int, obj: dict, extra_headers: dict | None = None):
+        self.send_bytes(status, json.dumps(obj).encode(), "application/json", extra_headers)
+
+    def send_bytes(self, status: int, body: bytes, content_type: str, extra_headers: dict | None = None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        for k, v in (extra_headers or {}).items():
-            self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
-
-    def serve_viewer(self):
-        body = VIEWER_HTML.encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def serve_stream(self):
-        self.send_response(200)
-        self.send_header("Content-Type", "video/mp2t")
-        self.send_header("Cache-Control", "no-cache, no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-
-        q = []
-        with clients_lock:
-            clients.append(q)
-        print(f"[http] +client ({len(clients)} total)")
-
-        synced = False
-        try:
-            while True:
-                if q:
-                    chunk = q.pop(0)
-                    # Sync to TS packet boundary on first chunk
-                    if not synced:
-                        idx = chunk.find(b'\x47')
-                        if idx >= 0:
-                            chunk = chunk[idx:]
-                            synced = True
-                        else:
-                            continue
-                    self.wfile.write(chunk)
-                    self.wfile.flush()
-                else:
-                    time.sleep(0.002)
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            pass
-        finally:
-            with clients_lock:
-                if q in clients:
-                    clients.remove(q)
-            print(f"[http] -client ({len(clients)} total)")
-
-    def serve_stats(self):
-        import json
-        body = json.dumps({
-            "clients": len(clients),
-            "total_bytes": total_bytes,
-            "ffmpeg_alive": ffmpeg_proc is not None and ffmpeg_proc.poll() is None,
-        }).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Content-Length", str(len(body)))
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
 
 
-def start_ffmpeg(quality):
-    cmd = [
-        "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-        *capture_encode_args(quality, DRM_CARD, RENDER_NODE),
-        "-f", "mpegts",
-        "-muxdelay", "0", "-muxpreload", "0",
-        "-flush_packets", "1",
-        "pipe:1",
-    ]
-    print(f"[ffmpeg] {' '.join(cmd)}")
-    os.makedirs(os.path.dirname(FFMPEG_LOG), exist_ok=True)
-    with open(FFMPEG_LOG, "a") as log:  # Popen keeps its own copy of the fd
-        return subprocess.Popen(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=log,
-            env={**os.environ, "XDG_RUNTIME_DIR": "/run/user/1000"},
-        )
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--mode", choices=config.STREAM_METHODS, default="mpegts")
+    parser.add_argument("--port", type=int, default=config.VIEWER_PORT)
+    parser.add_argument("--quality", default=config.DEFAULT_QUALITY)
+    parser.add_argument("--card", default="/dev/dri/card0", help="DRM card for kmsgrab (mpegts)")
+    parser.add_argument("--render", default="/dev/dri/renderD128", help="VAAPI render node (mpegts)")
+    return parser.parse_args(argv)
 
 
-def broadcast_loop():
-    global ffmpeg_proc, total_bytes
-    restart_count = 0
-
-    while True:
-        started = time.monotonic()
-        ffmpeg_proc = start_ffmpeg(QUALITY)
-        print(f"[ffmpeg] Started PID={ffmpeg_proc.pid}")
-
-        while True:
-            chunk = ffmpeg_proc.stdout.read(188 * 32)  # 6016 bytes = 32 TS packets
-            if not chunk:
-                break
-            total_bytes += len(chunk)
-            with clients_lock:
-                for q in clients:
-                    q.append(chunk)
-                    # Keep queue tight - drop old data aggressively
-                    while len(q) > 100:
-                        q.pop(0)
-
-        rc = ffmpeg_proc.wait()
-        restart_count += 1
-        print(f"[ffmpeg] Exited ({rc}), restart #{restart_count}")
-        # A quick restart recovers from Gamescope changing the framebuffer
-        # format. If FFmpeg cannot start at all (wrong device, no VAAPI H.264),
-        # back off instead of spinning and filling the log in /tmp (RAM).
-        time.sleep(0.5 if time.monotonic() - started > 5 else 5)
-
-
-def get_ip():
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except:
-        return "localhost"
-
-
-def main():
-    global PORT, QUALITY, DRM_CARD, RENDER_NODE, MODE
-    for i, a in enumerate(sys.argv[1:], 1):
-        if i >= len(sys.argv) - 1:
-            break
-        if a == "--port":
-            PORT = int(sys.argv[i + 1])
-        elif a == "--quality":
-            QUALITY = sys.argv[i + 1]
-        elif a == "--card":
-            DRM_CARD = sys.argv[i + 1]
-        elif a == "--render":
-            RENDER_NODE = sys.argv[i + 1]
-        elif a == "--mode":
-            MODE = sys.argv[i + 1]
-
-    ip = get_ip()
-    if MODE == "webrtc":
-        # main.py runs MediaMTX and FFmpeg; this process only serves the viewer.
-        print(f"[prysm] ▲ WebRTC viewer on :{PORT}, MediaMTX at {MEDIAMTX_WEBRTC}")
-        print(f"[prysm] Viewer: http://{ip}:{PORT}/")
-    else:
-        print(f"[prysm] ▲ Starting on :{PORT} quality={QUALITY} card={DRM_CARD} render={RENDER_NODE}")
-        print(f"[prysm] Viewer: http://{ip}:{PORT}/")
-        print(f"[prysm] Stream: http://{ip}:{PORT}/stream")
-        threading.Thread(target=broadcast_loop, daemon=True).start()
-
-    # HTTP server (blocks)
-    server = ThreadedHTTPServer(("0.0.0.0", PORT), Handler)
+def main() -> None:
+    args = parse_args()
+    broadcaster = None
+    if args.mode == "mpegts":
+        broadcaster = Broadcaster(args.quality, args.card, args.render)
+        threading.Thread(target=broadcaster.run_forever, daemon=True).start()
+    print(f"[prysm] ▲ {args.mode} on :{args.port}, viewer http://{config.local_ip()}:{args.port}/")
+    server = PrysmServer(args.port, args.mode, broadcaster)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        if ffmpeg_proc:
-            ffmpeg_proc.terminate()
-        server.shutdown()
+        if broadcaster:
+            broadcaster.stop()
+        server.server_close()
 
 
 if __name__ == "__main__":
