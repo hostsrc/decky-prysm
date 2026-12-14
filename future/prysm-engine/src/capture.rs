@@ -40,43 +40,73 @@ impl QualityPreset {
     }
 }
 
+/// Experiment switches for the black-screen investigation (environment variables):
+///
+///   PRYSM_TEST_SOURCE=1    test pattern + libx264 (High profile) instead of
+///                          kmsgrab + VAAPI, so the engine runs on any machine
+///   PRYSM_INBAND_PARAMS=1  repeat SPS/PPS before every keyframe (suspect 1)
+///   PRYSM_RTP_PKT_SIZE=N   cap RTP packets at N bytes, e.g. 1200 (suspect 2)
+fn env_flag(name: &str) -> bool {
+    std::env::var(name).map(|v| v == "1").unwrap_or(false)
+}
+
 /// Build the FFmpeg command that outputs RTP to localhost UDP.
-fn build_ffmpeg_cmd(preset: &QualityPreset, audio: bool) -> Vec<String> {
+fn build_ffmpeg_cmd(preset: &QualityPreset, _audio: bool) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "ffmpeg".into(),
         "-y".into(),
         "-fflags".into(), "nobuffer".into(),
         "-flags".into(), "low_delay".into(),
-        // Video input: KMS/DRM
-        "-device".into(), "/dev/dri/card0".into(),
-        "-framerate".into(), preset.fps.to_string(),
-        "-f".into(), "kmsgrab".into(),
-        "-i".into(), "-".into(),
     ];
 
-    // Video encode: VAAPI H.264, minimal latency
-    let vf = format!(
-        "hwmap=derive_device=vaapi,scale_vaapi=w={}:h={}:format=nv12",
-        preset.width, preset.height
-    );
+    if env_flag("PRYSM_TEST_SOURCE") {
+        // Same shape of stream as h264_vaapi (H.264 High, no B-frames, 1 s GOP)
+        args.extend([
+            "-re".into(),
+            "-f".into(), "lavfi".into(),
+            "-i".into(), format!("testsrc2=size={}x{}:rate={}", preset.width, preset.height, preset.fps),
+            "-c:v".into(), "libx264".into(),
+            "-profile:v".into(), "high".into(),
+            "-preset".into(), "ultrafast".into(),
+            "-tune".into(), "zerolatency".into(),
+            "-pix_fmt".into(), "yuv420p".into(),
+        ]);
+    } else {
+        // Video input: KMS/DRM, encode with VAAPI H.264
+        args.extend([
+            "-device".into(), "/dev/dri/card0".into(),
+            "-framerate".into(), preset.fps.to_string(),
+            "-f".into(), "kmsgrab".into(),
+            "-i".into(), "-".into(),
+            "-vaapi_device".into(), "/dev/dri/renderD128".into(),
+            "-vf".into(), format!(
+                "hwmap=derive_device=vaapi,scale_vaapi=w={}:h={}:format=nv12",
+                preset.width, preset.height
+            ),
+            "-c:v".into(), "h264_vaapi".into(),
+        ]);
+    }
     args.extend([
-        "-vaapi_device".into(), "/dev/dri/renderD128".into(),
-        "-vf".into(), vf,
-        "-c:v".into(), "h264_vaapi".into(),
         "-b:v".into(), format!("{}k", preset.bitrate_kbps),
         "-maxrate".into(), format!("{}k", preset.bitrate_kbps),
         "-bufsize".into(), format!("{}k", preset.bitrate_kbps / 2),
         "-g".into(), preset.fps.to_string(),
         "-bf".into(), "0".into(),
     ]);
+    if env_flag("PRYSM_INBAND_PARAMS") {
+        args.extend(["-bsf:v".into(), "dump_extra=freq=keyframe".into()]);
+    }
 
     // Output: raw H.264 RTP to localhost (prysm-engine reads and relays to WebRTC)
-    // Audio will be added in v2 as a separate WebRTC track
+    let url = match std::env::var("PRYSM_RTP_PKT_SIZE") {
+        Ok(size) => format!("rtp://127.0.0.1:{RTP_RECV_PORT}?pkt_size={size}"),
+        Err(_) => format!("rtp://127.0.0.1:{RTP_RECV_PORT}"),
+    };
     args.extend([
         "-f".into(), "rtp".into(),
         "-flush_packets".into(), "1".into(),
         "-sdp_file".into(), "/tmp/prysm/stream.sdp".into(),
-        format!("rtp://127.0.0.1:{RTP_RECV_PORT}"),
+        url,
     ]);
 
     args
@@ -125,6 +155,8 @@ pub async fn start_capture_supervisor(
         loop {
             match sock.recv(&mut buf).await {
                 Ok(n) if n > 0 => {
+                    rtp_stats.rtp_packets_recv.inc();
+                    rtp_stats.rtp_bytes_recv.add(n as u64);
                     let _ = tx_rtp.send(buf[..n].to_vec());
                 }
                 Ok(_) => {}

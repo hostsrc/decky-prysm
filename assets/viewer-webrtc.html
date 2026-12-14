@@ -225,7 +225,10 @@
       pc.addTransceiver('audio', { direction: 'recvonly' });
 
       pc.ontrack = (evt) => {
-        video.srcObject = evt.streams[0];
+        // We ask for audio too, but the engine sends none: that audio event has
+        // no stream, and assigning it would unplug the video (the black screen).
+        if (evt.track.kind !== 'video') return;
+        video.srcObject = evt.streams[0] || new MediaStream([evt.track]);
         video.play().catch(() => {});
         loading.classList.add('hidden');
         setStatus(true, 'Live (WebRTC)');
