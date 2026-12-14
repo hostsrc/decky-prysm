@@ -69,7 +69,7 @@ curl -sL https://raw.githubusercontent.com/hostsrc/decky-prysm/main/install.sh |
 ```
 
 ### From ZIP
-Download `Prysm-v0.2.1.zip` from [Releases](https://github.com/hostsrc/decky-prysm/releases), extract to `~/homebrew/plugins/`, restart Decky.
+Download `Prysm-v0.3.0.zip` from [Releases](https://github.com/hostsrc/decky-prysm/releases), extract to `~/homebrew/plugins/`, restart Decky.
 
 ## Usage
 
@@ -93,7 +93,7 @@ Over a VPN your home upload speed is the limit; pick a lower quality preset if t
 ## Requirements
 
 - **Steam Deck** or **Steam Machine** running SteamOS, or another Game Mode (gamescope-session) system such as **Bazzite**
-- **Decky Loader** installed
+- **Decky Loader** installed. On the **Steam beta** client, use Decky's **v4 pre-release**: Decky v3.x can't load its menu there (no Decky icon in the QAM). Install it with the official installer's pre-release option
 - **FFmpeg** with VAAPI H.264 encoding (pre-installed on SteamOS)
 - Game must NOT have `ENABLE_GAMESCOPE_WSI=0` in launch options
 
@@ -101,7 +101,7 @@ Over a VPN your home upload speed is the limit; pick a lower quality preset if t
 
 | System | Status |
 |--------|--------|
-| SteamOS on Steam Deck | Tested |
+| SteamOS on Steam Deck | Tested (Deck OLED, Steam beta, Decky v4.0.0-pre2; December 2026) |
 | SteamOS on Steam Machine | Expected to work, not tested yet - reports welcome |
 | Bazzite and other gamescope-session distros | Expected to work, not tested yet - reports welcome |
 
