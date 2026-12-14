@@ -3,6 +3,7 @@
 import http.client
 import json
 import queue
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -158,6 +159,20 @@ def test_mpegts_stream_and_stats(free_port):
         assert request(free_port, "GET", "/anything")[2].startswith(b"<!DOCTYPE html>")
     finally:
         server.shutdown()
+        server.server_close()
+
+
+def test_bind_does_not_wait_for_a_host_name_lookup(free_port, monkeypatch):
+    # On SteamOS socket.getfqdn("0.0.0.0") took 5.0 s, the plugin's whole
+    # readiness timeout, so every MPEG-TS start failed.
+    def lookup(*_):
+        raise AssertionError("PrysmServer must not resolve its host name")
+
+    monkeypatch.setattr(socket, "getfqdn", lookup)
+    server = stream_server.PrysmServer(free_port, "webrtc")
+    try:
+        assert server.server_port == free_port
+    finally:
         server.server_close()
 
 

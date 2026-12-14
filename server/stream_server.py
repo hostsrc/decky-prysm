@@ -25,6 +25,7 @@ import json
 import os
 import queue
 import re
+import socketserver
 import subprocess
 import sys
 import threading
@@ -168,6 +169,14 @@ class PrysmServer(ThreadingHTTPServer):
         super().__init__(("0.0.0.0", port), Handler)
         self.mode = mode
         self.broadcaster = broadcaster
+
+    def server_bind(self) -> None:
+        # HTTPServer.server_bind also sets server_name from socket.getfqdn(), a
+        # reverse DNS lookup that takes 5 s on SteamOS before the port listens,
+        # as long as the plugin waits for it. Nothing here reads server_name.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "prysm"
+        self.server_port = self.server_address[1]
 
 
 class Handler(BaseHTTPRequestHandler):
