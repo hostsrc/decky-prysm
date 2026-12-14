@@ -1,82 +1,87 @@
 #!/bin/bash
-# Prysm installer for Steam Deck
-# Run this directly on your Steam Deck (Desktop Mode → Konsole)
+# Prysm installer for Steam Deck, Bazzite and other gamescope-session systems
+# with Decky Loader. Run it in a terminal (Desktop Mode → Konsole, or SSH).
 #
 # Usage:
 #   curl -sL https://raw.githubusercontent.com/hostsrc/decky-prysm/main/install.sh | bash
-#   — or —
-#   git clone https://github.com/hostsrc/decky-prysm.git && cd decky-prysm && ./install.sh
+#   PRYSM_ZIP=./Prysm-v0.2.1.zip ./install.sh    # install a zip you already have
+#
+# It downloads the latest release zip from GitHub (the repo itself has no
+# built frontend), unpacks it into ~/homebrew/plugins/Prysm and restarts Decky.
 
 set -euo pipefail
 
 PLUGIN_NAME="Prysm"
-PLUGIN_DIR="$HOME/homebrew/plugins/$PLUGIN_NAME"
-REPO_URL="https://github.com/hostsrc/decky-prysm.git"
-TMP_DIR="/tmp/prysm-install"
+PLUGINS_DIR="$HOME/homebrew/plugins"
+PLUGIN_DIR="$PLUGINS_DIR/$PLUGIN_NAME"
+RELEASE_API="https://api.github.com/repos/hostsrc/decky-prysm/releases/latest"
+TMP_DIR="$(mktemp -d /tmp/prysm-install.XXXXXX)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo ""
 echo "  ▲ PRYSM — Split your screen everywhere"
 echo "  ─────────────────────────────────────────"
 echo ""
 
-# Check if Decky Loader is installed
-if [ ! -d "$HOME/homebrew/plugins" ]; then
-    echo "  ✗ Decky Loader not found at ~/homebrew/plugins"
+if [ ! -d "$PLUGINS_DIR" ]; then
+    echo "  ✗ Decky Loader not found at $PLUGINS_DIR"
     echo "    Install Decky first: https://decky.xyz"
     exit 1
 fi
 echo "  ✓ Decky Loader found"
 
-# Check if we're running from the repo or need to clone
-if [ -f "./main.py" ] && [ -f "./plugin.json" ]; then
-    SRC_DIR="."
-    echo "  ✓ Running from repo directory"
+for tool in curl unzip python3; do
+    if ! command -v "$tool" &>/dev/null; then
+        echo "  ✗ $tool is required but not installed"
+        exit 1
+    fi
+done
+
+if [ -n "${PRYSM_ZIP:-}" ]; then
+    cp "$PRYSM_ZIP" "$TMP_DIR/prysm.zip"
+    echo "  ✓ Using $PRYSM_ZIP"
 else
-    echo "  → Cloning from GitHub..."
-    rm -rf "$TMP_DIR"
-    git clone --depth 1 "$REPO_URL" "$TMP_DIR" 2>/dev/null
-    SRC_DIR="$TMP_DIR"
-    echo "  ✓ Cloned"
+    echo "  → Looking up the latest release..."
+    ZIP_URL="$(curl -fsSL "$RELEASE_API" | python3 -c '
+import json, sys
+assets = json.load(sys.stdin).get("assets", [])
+urls = [a["browser_download_url"] for a in assets if a["name"].endswith(".zip")]
+print(urls[0] if urls else "")
+')"
+    if [ -z "$ZIP_URL" ]; then
+        echo "  ✗ No release zip found at $RELEASE_API"
+        exit 1
+    fi
+    curl -fsSL "$ZIP_URL" -o "$TMP_DIR/prysm.zip"
+    echo "  ✓ Downloaded $(basename "$ZIP_URL")"
 fi
 
-# Install plugin files
-echo "  → Installing to $PLUGIN_DIR"
-mkdir -p "$PLUGIN_DIR"
-cp "$SRC_DIR/main.py" "$PLUGIN_DIR/"
-cp "$SRC_DIR/plugin.json" "$PLUGIN_DIR/"
-cp "$SRC_DIR/package.json" "$PLUGIN_DIR/"
-cp -r "$SRC_DIR/dist" "$PLUGIN_DIR/"
-cp -r "$SRC_DIR/assets" "$PLUGIN_DIR/"
-cp -r "$SRC_DIR/defaults" "$PLUGIN_DIR/"
+unzip -q "$TMP_DIR/prysm.zip" -d "$TMP_DIR/unpacked"
+if [ ! -f "$TMP_DIR/unpacked/$PLUGIN_NAME/main.py" ]; then
+    echo "  ✗ The zip does not contain $PLUGIN_NAME/main.py"
+    exit 1
+fi
+
+# Decky owns the plugins folder as root, so writing into it needs sudo.
+echo "  → Installing to $PLUGIN_DIR (sudo may ask for your password)"
+sudo rm -rf "$PLUGIN_DIR"
+sudo cp -r "$TMP_DIR/unpacked/$PLUGIN_NAME" "$PLUGIN_DIR"
+if [ -f "$PLUGIN_DIR/bin/mediamtx" ]; then
+    sudo chmod +x "$PLUGIN_DIR/bin/mediamtx"
+fi
 echo "  ✓ Plugin files installed"
 
-# Clean up temp dir if we cloned
-if [ "$SRC_DIR" = "$TMP_DIR" ]; then
-    rm -rf "$TMP_DIR"
-fi
-
-# Check for xdotool (needed for Discord Go Live automation)
-if command -v xdotool &>/dev/null; then
-    echo "  ✓ xdotool found"
+if command -v ffmpeg &>/dev/null; then
+    echo "  ✓ ffmpeg found"
 else
-    echo "  ⚠ xdotool not found (needed for Discord Go Live mode)"
-    echo "    Install with: sudo steamos-readonly disable && sudo pacman -Sy --noconfirm xdotool && sudo steamos-readonly enable"
+    echo "  ⚠ ffmpeg not found — Prysm needs it to capture the screen"
 fi
 
-# Check for Vesktop
-if flatpak info dev.vencord.Vesktop &>/dev/null 2>&1; then
-    echo "  ✓ Vesktop found"
-else
-    echo "  ⚠ Vesktop not found (needed for Discord Go Live mode)"
-    echo "    Install with: flatpak install dev.vencord.Vesktop"
-fi
-
-# Restart Decky Loader
 echo "  → Restarting Decky Loader..."
 if sudo systemctl restart plugin_loader 2>/dev/null; then
     echo "  ✓ Decky Loader restarted"
 else
-    echo "  ⚠ Could not restart Decky Loader (try manually: sudo systemctl restart plugin_loader)"
+    echo "  ⚠ Could not restart Decky Loader (try: sudo systemctl restart plugin_loader)"
 fi
 
 echo ""
