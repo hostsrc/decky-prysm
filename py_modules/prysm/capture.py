@@ -40,7 +40,7 @@ def h264_level(height: int | None, fps: int) -> str:
     return H264_LEVELS[-1][0]
 
 
-def rate_control_args(kbps: int, fps: int) -> list[str]:
+def rate_control_args(kbps: int, fps: int, keyframe_s: int = 2) -> list[str]:
     """h264_vaapi rate control tuned on gameplay (CS2 and ETS2 clips, VMAF, Steam Deck).
 
     Variable bitrate, peaks to 1.5x, 1 s buffer: at the same 8 Mbit/s the
@@ -48,16 +48,20 @@ def rate_control_args(kbps: int, fps: int) -> list[str]:
     bitrate and 0.5 s buffer. Keyframes every 2 s: +6 on those frames.
     quality 2: a little better at the same speed; 4 and up halve the
     encoder's speed (105 fps at 1080p) for under 1 VMAF point.
+
+    MPEG-TS asks for 1 s keyframes: with 2 s, mpegts.js in the browser played
+    a 60 fps stream at 30 fps (Steam Deck, Chrome, 2026-12-14). WebRTC plays
+    2 s keyframes at full rate.
     """
     return [
         "-rc_mode", "VBR",
         "-b:v", f"{kbps}k", "-maxrate", f"{kbps * 3 // 2}k", "-bufsize", f"{kbps}k",
-        "-g", str(fps * 2), "-bf", "0",
+        "-g", str(fps * keyframe_s), "-bf", "0",
         "-quality", "2",
     ]
 
 
-def capture_encode_args(quality: str, card: str, render: str) -> list[str]:
+def capture_encode_args(quality: str, card: str, render: str, keyframe_s: int = 2) -> list[str]:
     """Input + filter + encoder arguments, without the output. Unknown quality → the default."""
     height, fps, kbps = PRESETS.get(quality, PRESETS[DEFAULT_QUALITY])
     return [
@@ -70,7 +74,7 @@ def capture_encode_args(quality: str, card: str, render: str) -> list[str]:
         "-vf", scale_filter(height),
         "-c:v", "h264_vaapi",
         "-profile:v", "high", "-level", h264_level(height, fps),
-        *rate_control_args(kbps, fps),
+        *rate_control_args(kbps, fps, keyframe_s),
         # Send each captured frame once, with its capture time. With the RTP,
         # RTSP and MPEG-TS muxers FFmpeg otherwise pads to a constant rate; at
         # 90 fps on a Steam Deck that ran away (111854 duplicates in 8 s of

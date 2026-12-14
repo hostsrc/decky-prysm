@@ -70,6 +70,13 @@ def test_rate_control_is_variable_with_headroom_and_2s_keyframes():
     assert (opt("-g"), opt("-bf"), opt("-quality"), opt("-profile:v")) == ("120", "0", "2", "high")
 
 
+def test_mpegts_gets_1s_keyframes_webrtc_2s():
+    # 2 s keyframes made mpegts.js play a 60 fps stream at 30 fps in Chrome.
+    opt = lambda args, k: args[args.index(k) + 1]
+    assert opt(capture_encode_args("720p60", "c", "r"), "-g") == "120"
+    assert opt(capture_encode_args("720p60", "c", "r", keyframe_s=1), "-g") == "60"
+
+
 @pytest.mark.parametrize("height, fps, level", [
     (720, 60, "4.2"), (720, 120, "4.2"), (1080, 60, "4.2"), (1080, 90, "5.1"),
     (1080, 120, "5.1"), (1440, 60, "5.1"), (None, 60, "5.2"), (480, 30, "4.2"),
