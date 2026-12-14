@@ -13,7 +13,7 @@ BIN=$TARGET/release/prysm-pwcapture
 echo "== toolchain"
 rustc --version
 echo "libpipewire-0.3 headers: $(pkg-config --modversion libpipewire-0.3)"
-ldd --version | head -n 1
+ldd --version | sed -n 1p   # sed reads everything: no SIGPIPE under pipefail
 
 echo "== fmt";    cargo fmt --all -- --check
 echo "== clippy"; cargo clippy -p prysm-pwcapture --all-targets -- -D warnings
