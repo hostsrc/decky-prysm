@@ -5,7 +5,7 @@
   "api_version": 1,
   "publish": {
     "tags": ["streaming", "screen-share", "capture", "casting"],
-    "description": "Stream your Steam Deck screen to any browser. MPEG-TS or WebRTC with VAAPI hardware encoding.",
+    "description": "Stream your SteamOS screen (Steam Deck, Steam Machine) to any browser. MPEG-TS or WebRTC with VAAPI hardware encoding.",
     "image": "https://raw.githubusercontent.com/hostsrc/decky-prysm/main/assets/prysm-banner.png"
   }
 }
