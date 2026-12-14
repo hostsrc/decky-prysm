@@ -129,6 +129,7 @@ What v0.3.0 was tested with (December 2026):
 - **Per-player streams run at 30 fps**, and haven't been tested with real PartyDeck yet ([#22](https://github.com/hostsrc/decky-prysm/issues/22)).
 - **HDR output** isn't supported ([#5](https://github.com/hostsrc/decky-prysm/issues/5)), and **only one display** can be streamed ([#6](https://github.com/hostsrc/decky-prysm/issues/6)).
 - **Streaming during a demanding game** shares the GPU with it; the cost hasn't been measured yet.
+- **While someone is watching, the Deck doesn't sleep**, not even from the power button (QAM: **Keep awake while watched**, on by default). Stop streaming, or turn the toggle off, to let it sleep.
 
 Prysm finds the GPU that drives the screen by itself (it is not always `/dev/dri/card0`).
 If it picks the wrong one, set `PRYSM_DRM_CARD` and `PRYSM_RENDER_NODE` (for example

@@ -26,6 +26,8 @@ export interface PrysmStatus {
   viewer_urls: ViewerAddress[];
   discord_running: boolean;
   discord_ipc: boolean;
+  /** Sleep is blocked because someone is watching (keep_awake). */
+  awake: boolean;
 }
 
 /** Allowed values are checked by SCHEMA in py_modules/prysm/settings.py. */
@@ -33,6 +35,8 @@ export interface PrysmSettings {
   stream_method: "mpegts" | "webrtc";
   webrtc_engine: "rust" | "mediamtx";
   per_player_streams: boolean;
+  /** Block sleep while someone watches; the power button waits too. */
+  keep_awake: boolean;
   viewer_quality: string;
   preferred_client: "vesktop" | "discord";
 }

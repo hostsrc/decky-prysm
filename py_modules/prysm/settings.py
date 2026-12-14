@@ -20,6 +20,8 @@ SCHEMA: dict[str, tuple[object, tuple[object, ...]]] = {
     # One stream per PartyDeck player (p1..p8); Rust engine only. docs/specs/native-pipewire-capture.md
     "per_player_streams": (False, (False, True)),
     "viewer_quality": (DEFAULT_QUALITY, tuple(PRESETS)),
+    # Block sleep while someone watches (prysm/awake.py); the power button waits too.
+    "keep_awake": (True, (True, False)),
     "preferred_client": ("vesktop", ("vesktop", "discord")),  # Discord Go Live
 }
 
