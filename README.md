@@ -82,10 +82,26 @@ Download `Prysm-v0.2.0.zip` from [Releases](https://github.com/hostsrc/decky-pry
 
 ## Requirements
 
-- **Steam Deck** running SteamOS 3.5+
+- **Steam Deck** running SteamOS 3.5+, or another Game Mode (gamescope-session) system such as **Bazzite**
 - **Decky Loader** installed
-- **FFmpeg** with VAAPI (pre-installed on SteamOS)
+- **FFmpeg** with VAAPI H.264 encoding (pre-installed on SteamOS)
 - Game must NOT have `ENABLE_GAMESCOPE_WSI=0` in launch options
+
+### Compatibility
+
+| System | Status |
+|--------|--------|
+| SteamOS on Steam Deck | Tested |
+| Bazzite and other gamescope-session distros | Expected to work, not tested yet - reports welcome |
+
+Prysm finds the GPU that drives the screen by itself (it is not always `/dev/dri/card0`).
+If it picks the wrong one, set `PRYSM_DRM_CARD` and `PRYSM_RENDER_NODE` (for example
+`/dev/dri/card1` and `/dev/dri/renderD128`) in Decky Loader's environment.
+
+### Troubleshooting
+
+If streaming does not start, the error is shown in a toast and the logs are in `/tmp/prysm/`:
+`server.log` and `ffmpeg.log` (MPEG-TS), `mediamtx.log` and `ffmpeg_rtsp.log` (WebRTC).
 
 ## QAM Panel
 
@@ -155,11 +171,10 @@ decky-prysm/
 ├── main.py                     # Decky Python backend
 ├── server/
 │   └── stream_server.py        # MPEG-TS HTTP server
-├── backend/
-│   ├── mediamtx.yml            # MediaMTX WebRTC config
-│   └── prysm-engine/           # Rust streaming engine (future)
 ├── bin/
-│   └── mediamtx               # MediaMTX binary (WebRTC mode)
+│   ├── mediamtx.yml            # MediaMTX WebRTC config
+│   └── mediamtx                # MediaMTX binary (WebRTC mode, added by CI)
+├── future/prysm-engine/        # Rust streaming engine (not used yet)
 ├── dist/index.js               # Built frontend bundle
 ├── plugin.json                 # Decky plugin metadata
 ├── package.json
