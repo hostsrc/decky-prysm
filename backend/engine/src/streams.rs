@@ -4,10 +4,11 @@
 //! whole display, `p1`..`p8` are per-player views (PartyDeck).
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use tokio::net::UdpSocket;
+use tokio::task::JoinHandle;
 use webrtc::api::media_engine::MIME_TYPE_H264;
 use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
 use webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP;
@@ -109,36 +110,101 @@ impl Stream {
     }
 }
 
-/// The streams given with `--stream`, Screen first, then p1..p8.
+/// The streams, Screen first, then p1..p8: those given with `--stream`, plus
+/// the per-player streams added and removed while the engine runs.
 pub struct StreamRegistry {
-    streams: Vec<Arc<Stream>>,
+    entries: RwLock<Vec<Entry>>,
+}
+
+struct Entry {
+    stream: Arc<Stream>,
+    /// The ingest task of a stream added with `add`; `None` for streams the
+    /// caller feeds itself (those given at startup).
+    ingest: Option<JoinHandle<()>>,
+}
+
+fn order(a: &Stream, b: &Stream) -> std::cmp::Ordering {
+    (a.name != "screen", &a.name).cmp(&(b.name != "screen", &b.name))
 }
 
 impl StreamRegistry {
     pub fn new(specs: &[(String, u16)]) -> anyhow::Result<Self> {
-        let mut streams: Vec<Arc<Stream>> = Vec::new();
+        let reg = Self {
+            entries: RwLock::new(Vec::new()),
+        };
         for (name, port) in specs {
-            anyhow::ensure!(is_valid_name(name), "invalid stream name {name:?}");
-            anyhow::ensure!(
-                !streams.iter().any(|s| &s.name == name),
-                "stream {name} given twice"
-            );
-            anyhow::ensure!(
-                *port == 0 || !streams.iter().any(|s| s.port == *port),
-                "UDP port {port} given twice"
-            );
-            streams.push(Arc::new(Stream::new(name, *port)));
+            reg.insert(Arc::new(Stream::new(name, *port)), None)?;
         }
-        streams.sort_by(|a, b| (a.name != "screen", &a.name).cmp(&(b.name != "screen", &b.name)));
-        Ok(Self { streams })
+        Ok(reg)
     }
 
-    pub fn get(&self, name: &str) -> Option<&Arc<Stream>> {
-        self.streams.iter().find(|s| s.name == name)
+    fn check(entries: &[Entry], name: &str, port: u16) -> anyhow::Result<()> {
+        anyhow::ensure!(is_valid_name(name), "invalid stream name {name:?}");
+        anyhow::ensure!(
+            !entries.iter().any(|e| e.stream.name == name),
+            "stream {name} given twice"
+        );
+        anyhow::ensure!(
+            port == 0 || !entries.iter().any(|e| e.stream.port == port),
+            "UDP port {port} given twice"
+        );
+        Ok(())
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Arc<Stream>> {
-        self.streams.iter()
+    fn insert(&self, stream: Arc<Stream>, ingest: Option<JoinHandle<()>>) -> anyhow::Result<()> {
+        let mut entries = self.entries.write().unwrap();
+        if let Err(e) = Self::check(&entries, &stream.name, stream.port) {
+            if let Some(task) = ingest {
+                task.abort();
+            }
+            return Err(e);
+        }
+        entries.push(Entry { stream, ingest });
+        entries.sort_by(|a, b| order(&a.stream, &b.stream));
+        Ok(())
+    }
+
+    /// Adds a stream while the engine runs: binds its RTP port on localhost
+    /// and starts its ingest. Fails on a bad or duplicate name or port, or
+    /// when the port cannot be bound.
+    pub async fn add(&self, name: &str, port: u16) -> anyhow::Result<Arc<Stream>> {
+        Self::check(&self.entries.read().unwrap(), name, port)?;
+        let stream = Arc::new(Stream::new(name, port));
+        let sock = bind_ingest(&stream)
+            .await
+            .map_err(|e| anyhow::anyhow!("{name}: cannot bind 127.0.0.1:{port}: {e}"))?;
+        let task = tokio::spawn(run_ingest(stream.clone(), sock));
+        self.insert(stream.clone(), Some(task))?;
+        Ok(stream)
+    }
+
+    /// Removes a stream. If the registry runs its ingest, this waits until
+    /// the ingest has stopped, so its UDP port is free again on return.
+    pub async fn remove(&self, name: &str) -> Option<Arc<Stream>> {
+        let entry = {
+            let mut entries = self.entries.write().unwrap();
+            let i = entries.iter().position(|e| e.stream.name == name)?;
+            entries.remove(i)
+        };
+        if let Some(task) = entry.ingest {
+            task.abort();
+            let _ = task.await;
+        }
+        Some(entry.stream)
+    }
+
+    pub fn get(&self, name: &str) -> Option<Arc<Stream>> {
+        let entries = self.entries.read().unwrap();
+        entries
+            .iter()
+            .find(|e| e.stream.name == name)
+            .map(|e| e.stream.clone())
+    }
+
+    /// A snapshot of the streams, in order.
+    pub fn list(&self) -> Vec<Arc<Stream>> {
+        let entries = self.entries.read().unwrap();
+        entries.iter().map(|e| e.stream.clone()).collect()
     }
 }
 
@@ -226,7 +292,7 @@ mod tests {
     fn registry_puts_screen_first_and_rejects_duplicates() {
         let specs = [("p2", 5008), ("screen", 5004), ("p1", 5006)].map(|(n, p)| (n.to_string(), p));
         let reg = StreamRegistry::new(&specs).unwrap();
-        let names: Vec<_> = reg.iter().map(|s| s.name.as_str()).collect();
+        let names: Vec<_> = reg.list().iter().map(|s| s.name.clone()).collect();
         assert_eq!(names, ["screen", "p1", "p2"]);
         assert_eq!(reg.get("p1").unwrap().track.id(), "p1");
         assert_eq!(reg.get("p1").unwrap().track.stream_id(), "prysm-p1");
@@ -275,5 +341,32 @@ mod tests {
         }
         assert_eq!(stream.bytes(), rtp.len() as u64);
         assert!(stream.is_ready());
+    }
+
+    #[tokio::test]
+    async fn streams_are_added_and_removed_while_running() {
+        let reg = StreamRegistry::new(&[("screen".to_string(), 0)]).unwrap();
+        let p2 = reg.add("p2", 0).await.unwrap();
+        let p1 = reg.add("p1", 0).await.unwrap();
+        let names: Vec<_> = reg.list().iter().map(|s| s.name.clone()).collect();
+        assert_eq!(names, ["screen", "p1", "p2"]);
+        assert!(reg.add("p1", 0).await.is_err(), "duplicate name");
+        assert!(reg.add("p9", 0).await.is_err(), "bad name");
+
+        // A removed stream's port is free again as soon as remove() returns.
+        let probe = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+        reg.add("p3", port).await.unwrap();
+        assert!(reg.add("p4", port).await.is_err(), "duplicate port");
+        assert!(reg.remove("p3").await.is_some());
+        reg.add("p3", port).await.unwrap();
+
+        assert_eq!(reg.remove("p2").await.unwrap().name, p2.name);
+        assert!(reg.remove("p2").await.is_none());
+        assert!(reg.get("p2").is_none());
+        assert_eq!(reg.get("p1").unwrap().name, p1.name);
+        let names: Vec<_> = reg.list().iter().map(|s| s.name.clone()).collect();
+        assert_eq!(names, ["screen", "p1", "p3"]);
     }
 }

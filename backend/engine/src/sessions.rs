@@ -133,6 +133,21 @@ impl Sessions {
         belongs && self.close(id)
     }
 
+    /// Closes every session on stream `name` (the stream went away). Returns
+    /// how many were closed.
+    pub fn close_stream(&self, name: &str) -> usize {
+        let ids: Vec<String> = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .sessions
+                .iter()
+                .filter(|(_, s)| s.name == name)
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
+        ids.iter().filter(|id| self.close(id)).count()
+    }
+
     pub fn count(&self) -> usize {
         self.inner.lock().unwrap().sessions.len()
     }

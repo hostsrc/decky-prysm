@@ -221,3 +221,48 @@ async fn a_session_that_never_connects_expires() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(screen_viewers(&engine.state).await, 0);
 }
+
+/// Per-player streams come and go: an added stream is listed and takes
+/// offers; once removed it is gone from /api/streams and /stats, its
+/// sessions are closed and new offers get 404.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_stream_closes_its_sessions() {
+    let engine = engine(16, Duration::from_secs(30)).await;
+    let state = &engine.state;
+    let names = |body: &str| -> Vec<String> {
+        let v: Value = serde_json::from_str(body).unwrap();
+        v["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    state.streams.add("p2", 0).await.unwrap();
+    let (_, _, body) = call(state, "GET", "/api/streams", String::new()).await;
+    assert_eq!(names(&body), ["screen", "p2"]);
+
+    let (_pc, offer) = viewer().await;
+    let (status, location, _) = call(state, "POST", "/whep/p2", offer.clone()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_pc_screen, screen_offer) = viewer().await;
+    let (status, _, _) = call(state, "POST", "/whep/screen", screen_offer).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(state.sessions.viewers("p2"), 1);
+
+    assert!(state.streams.remove("p2").await.is_some());
+    assert_eq!(state.sessions.close_stream("p2"), 1);
+    assert_eq!(state.sessions.viewers("p2"), 0);
+    assert_eq!(state.sessions.count(), 1, "screen's session stays");
+
+    let (_, _, body) = call(state, "GET", "/api/streams", String::new()).await;
+    assert_eq!(names(&body), ["screen"]);
+    let (_, _, body) = call(state, "GET", "/stats", String::new()).await;
+    let stats: Value = serde_json::from_str(&body).unwrap();
+    assert!(stats["streams"].get("p2").is_none(), "{stats}");
+    let (status, _, _) = call(state, "POST", "/whep/p2", offer).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = call(state, "DELETE", &location.unwrap(), String::new()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

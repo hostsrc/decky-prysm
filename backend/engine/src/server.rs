@@ -67,6 +67,7 @@ async fn viewer(State(state): Shared) -> Response {
 async fn list_streams(State(state): Shared) -> Json<Value> {
     let list: Vec<Value> = state
         .streams
+        .list()
         .iter()
         .map(|s| {
             json!({
@@ -154,7 +155,7 @@ async fn whep_delete(State(state): Shared, Path((name, id)): Path<(String, Strin
 async fn stats(State(state): Shared) -> Json<Value> {
     let mut per_stream = Map::new();
     let mut total_bytes = 0;
-    for s in state.streams.iter() {
+    for s in state.streams.list() {
         total_bytes += s.bytes();
         per_stream.insert(
             s.name.clone(),

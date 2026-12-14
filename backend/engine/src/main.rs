@@ -8,6 +8,8 @@ use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
 use prysm_engine::capture::{self, CaptureMode};
+use prysm_engine::pair::{Encoder, PairConfig};
+use prysm_engine::players::{self, PlayerConfig, Players};
 use prysm_engine::rtc;
 use prysm_engine::server::{self, AppState};
 use prysm_engine::sessions::{Sessions, DEFAULT_EXPIRY};
@@ -48,6 +50,48 @@ struct Args {
     /// Log a stats line every N seconds (0 to disable)
     #[arg(long, default_value_t = 30)]
     stats_interval: u64,
+
+    /// Per-player streams: find PartyDeck's gamescope nodes and publish each
+    /// as p1..p8 (docs/specs/native-pipewire-capture.md)
+    #[arg(long)]
+    per_player: bool,
+
+    /// The prysm-pwcapture helper. Default: next to this binary
+    #[arg(long, value_name = "PATH")]
+    pwcapture: Option<PathBuf>,
+
+    /// Frame rate of each player stream
+    #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..=120))]
+    player_fps: u32,
+
+    /// Bitrate of each player stream, in kbit/s
+    #[arg(long, default_value_t = 3000, value_parser = clap::value_parser!(u32).range(100..=50000))]
+    player_kbps: u32,
+
+    /// VA-API render node for the player encoders
+    #[arg(long, default_value = "/dev/dri/renderD128")]
+    render: String,
+
+    /// Player encoder: vaapi (h264_vaapi), or x264 for CI and dev
+    #[arg(long, value_enum, default_value_t = Encoder::Vaapi)]
+    player_encoder: Encoder,
+
+    /// Only PipeWire nodes whose node.name starts with this (list --name-prefix)
+    #[arg(long, default_value = "gamescope")]
+    player_prefix: String,
+
+    /// A node is a player if its process has an ancestor with this name;
+    /// empty: every listed node is a player (CI)
+    #[arg(long, default_value = "partydeck")]
+    player_parent: String,
+
+    /// RTP port of player 1; player n uses this + 2*(n-1)
+    #[arg(long, default_value_t = 5006)]
+    player_base_port: u16,
+
+    /// Where the per-player logs go (pwcapture-p<n>.log, ffmpeg-p<n>.log)
+    #[arg(long, default_value = "/tmp/prysm")]
+    log_dir: PathBuf,
 }
 
 #[tokio::main]
@@ -66,9 +110,19 @@ async fn main() -> anyhow::Result<()> {
         args.capture = CaptureMode::Test;
     }
 
+    if args.per_player {
+        let last = u32::from(args.player_base_port) + 2 * (u32::from(players::MAX_PLAYERS) - 1);
+        anyhow::ensure!(
+            args.player_base_port > 0 && last <= u32::from(u16::MAX),
+            "--player-base-port {} leaves no room for {} players",
+            args.player_base_port,
+            players::MAX_PLAYERS
+        );
+    }
+
     let registry = Arc::new(StreamRegistry::new(&args.streams)?);
-    for stream in registry.iter() {
-        let sock = streams::bind_ingest(stream).await.map_err(|e| {
+    for stream in registry.list() {
+        let sock = streams::bind_ingest(&stream).await.map_err(|e| {
             anyhow::anyhow!(
                 "{}: cannot bind 127.0.0.1:{}: {e}",
                 stream.name,
@@ -104,6 +158,24 @@ async fn main() -> anyhow::Result<()> {
         api,
         viewer: args.viewer,
     });
+
+    let per_player = args.per_player.then(|| {
+        let cfg = PlayerConfig {
+            pair: PairConfig {
+                pwcapture: args.pwcapture.unwrap_or_else(players::default_pwcapture),
+                ffmpeg: "ffmpeg".to_string(),
+                fps: args.player_fps,
+                kbps: args.player_kbps,
+                render: args.render,
+                encoder: args.player_encoder,
+                log_dir: args.log_dir,
+            },
+            prefix: args.player_prefix,
+            parent: args.player_parent,
+            base_port: args.player_base_port,
+        };
+        Players::start(cfg, state.streams.clone(), state.sessions.clone())
+    });
     if args.stats_interval > 0 {
         spawn_stats_logger(state.clone(), Duration::from_secs(args.stats_interval));
     }
@@ -114,6 +186,9 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    if let Some(players) = per_player {
+        players.shutdown().await; // kills every helper and FFmpeg
+    }
     if let Some(task) = capture_task {
         task.abort(); // drops the FFmpeg child, which kills it
         let _ = task.await;
@@ -139,6 +214,7 @@ fn spawn_stats_logger(state: Arc<AppState>, every: Duration) {
             tick.tick().await;
             let line: Vec<String> = state
                 .streams
+                .list()
                 .iter()
                 .map(|s| {
                     format!(
