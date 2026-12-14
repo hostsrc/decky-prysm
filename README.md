@@ -107,7 +107,7 @@ Over a VPN your home upload speed is the limit; pick a lower quality preset if t
 
 | System | Status |
 |--------|--------|
-| SteamOS on Steam Deck | Tested (Deck OLED, Steam beta, Decky v4.0.0-pre2; December 2026) |
+| SteamOS on Steam Deck | Tested on a Deck OLED with stable Steam + Decky 3.3.1 and with the Steam beta + Decky 4.0.0-pre2 (December 2026) |
 | SteamOS on Steam Machine | Expected to work, not tested yet - reports welcome |
 | Bazzite and other gamescope-session distros | Expected to work, not tested yet - reports welcome |
 
@@ -115,7 +115,9 @@ What v0.3.0 was tested with (December 2026):
 
 | Area | Result |
 |---|---|
-| WebRTC + Rust, WebRTC + MediaMTX, MPEG-TS on a Deck OLED | 60 and 90 fps, 0 packets lost, laptop Chrome over 5 GHz Wi-Fi |
+| WebRTC + Rust, WebRTC + MediaMTX, MPEG-TS on a Deck OLED | 60 and 90 fps, 0 packets lost, laptop Chrome over 5 GHz Wi-Fi; the same at 60 fps on stable Steam + Decky 3.3.1 |
+| 12-minute soak, 5 viewers (Rust) | Engine memory flat at 23–24 MB, CPU 10–11% of one core, capture never restarted |
+| Keep awake while watched | With a viewer connected, Steam's suspend request is refused (stable Steam and beta); released within 3 s when nobody watches |
 | Several viewers | 4 viewers at once on the Rust engine: each 59.7 fps, 0 lost; engine at 10% of one core, 23 MB |
 | Opening the QAM while streaming | 5 times in a row: capture kept running, viewers stayed connected |
 | Viewer device without internet | Both viewer pages load nothing from the internet |
