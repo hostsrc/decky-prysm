@@ -239,7 +239,9 @@ async fn discover(
             r = list_nodes(&cfg) => r,
             _ = stop.wait_for(|s| *s) => break,
         };
-        // A failed list counts as "no players".
+        // A failed list keeps the current players: one transient error must
+        // not disconnect every viewer. A node that really vanished still ends
+        // its helper (exit 3), and the next good list removes the player.
         let nodes = match listed {
             Ok(nodes) => {
                 if failing {
@@ -250,13 +252,13 @@ async fn discover(
             }
             Err(e) => {
                 if last_warn.is_none_or(|t| t.elapsed() >= WARN_EVERY) {
-                    tracing::warn!("per-player: {e:#} (treated as no players)");
+                    tracing::warn!("per-player: {e:#} (keeping current players)");
                     last_warn = Some(Instant::now());
                 } else {
                     tracing::debug!("per-player: {e:#}");
                 }
                 failing = true;
-                Vec::new()
+                continue;
             }
         };
         let found = select_players(&nodes, &cfg.parent, &procs);
