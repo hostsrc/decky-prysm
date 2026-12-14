@@ -1,6 +1,6 @@
 """
 Prysm - Split your screen everywhere.
-Decky Loader plugin for Steam Deck screen sharing.
+Decky Loader plugin for SteamOS screen sharing (Steam Deck, Steam Machine).
 
 Two modes:
   1. Discord Go Live - automates Vesktop/Discord launch + Go Live trigger
@@ -9,6 +9,7 @@ Two modes:
 
 import asyncio
 import glob
+import importlib.util
 import json
 import os
 import shutil
@@ -80,6 +81,15 @@ def detect_drm_devices(sysfs: str = "/sys/class/drm", dev: str = "/dev/dri") -> 
 
     card, render = (best[1], best[2]) if best else (DEFAULT_DRM_CARD, DEFAULT_RENDER_NODE)
     return os.environ.get("PRYSM_DRM_CARD", card), os.environ.get("PRYSM_RENDER_NODE", render)
+
+
+def load_stream_server(path: str):
+    """Import server/stream_server.py, which holds the quality presets and the
+    FFmpeg capture/encode arguments shared by the MPEG-TS and WebRTC paths."""
+    spec = importlib.util.spec_from_file_location("prysm_stream_server", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class StreamMode(str, Enum):
@@ -319,10 +329,7 @@ class StreamEngine:
         if not os.path.isfile(self.MEDIAMTX_BIN):
             return self._fail(f"MediaMTX not found: {self.MEDIAMTX_BIN}")
         os.chmod(self.MEDIAMTX_BIN, 0o755)
-        presets = {"480p30": (854,480,30,2500), "720p30": (1280,720,30,5000),
-                   "720p60": (1280,720,60,8000), "1080p30": (1920,1080,30,8000),
-                   "1080p60": (1920,1080,60,12000)}
-        w, h, fps, br = presets.get(quality, presets["720p30"])
+        encode_args = load_stream_server(self._server_script).capture_encode_args(quality, card, render)
 
         # Start MediaMTX
         self._proc = subprocess.Popen(
@@ -337,12 +344,7 @@ class StreamEngine:
 
         # Start FFmpeg → RTSP
         self._ffmpeg_proc = subprocess.Popen([
-            "ffmpeg", "-y", "-nostdin", "-fflags", "nobuffer", "-flags", "low_delay",
-            "-device", card, "-framerate", str(fps), "-f", "kmsgrab", "-i", "-",
-            "-vaapi_device", render,
-            "-vf", f"hwmap=derive_device=vaapi,scale_vaapi=w={w}:h={h}:format=nv12",
-            "-c:v", "h264_vaapi", "-b:v", f"{br}k", "-maxrate", f"{br}k",
-            "-bufsize", f"{br//2}k", "-g", str(fps), "-bf", "0",
+            "ffmpeg", "-y", "-nostdin", *encode_args,
             "-f", "rtsp", "-rtsp_transport", "tcp", "rtsp://127.0.0.1:8554/screen",
         ], env=env, stdout=open("/tmp/prysm/ffmpeg_rtsp.log", "a"),
            stderr=subprocess.STDOUT, preexec_fn=os.setsid)
