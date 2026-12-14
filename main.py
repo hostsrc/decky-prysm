@@ -42,7 +42,10 @@ class Plugin:
         # format); restart them, or tell the QAM that streaming stopped.
         while self._monitoring:
             await asyncio.sleep(MONITOR_INTERVAL_S)
-            await self._watch_stream()
+            try:
+                await self._watch_stream()
+            except Exception:  # a bug here must not end monitoring for the session
+                decky.logger.exception("Stream monitor failed")
 
     async def _unload(self) -> None:
         self._monitoring = False
@@ -54,10 +57,9 @@ class Plugin:
         async with self._lock:
             if self.mode != VIEWER:
                 return
-            still_streaming = await asyncio.to_thread(self.engine.check_and_recover)
-        if not still_streaming:
-            await self._set_mode(IDLE)
-            await decky.emit("stream_error", self.engine.last_error or "Streaming stopped")
+            if not await asyncio.to_thread(self.engine.check_and_recover):
+                await self._set_mode(IDLE)
+                await decky.emit("stream_error", self.engine.last_error or "Streaming stopped")
 
     async def _set_mode(self, mode: str) -> None:
         self.mode = mode

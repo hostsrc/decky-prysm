@@ -17,6 +17,7 @@ VIEWER_PORT = 7770
 MEDIAMTX_RTSP = "rtsp://127.0.0.1:8554"
 MEDIAMTX_WEBRTC = "http://127.0.0.1:8889"
 MEDIAMTX_API = "http://127.0.0.1:9997"
+MEDIAMTX_TCP_PORTS = (8554, 8889, 9997)  # RTSP, WebRTC signalling, API
 
 # "screen" is the whole display; p1..p8 are per-player views (PartyDeck, #1).
 STREAM_NAME = r"(screen|p[1-8])"

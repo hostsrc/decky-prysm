@@ -18,6 +18,7 @@ import logging
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import time
 import urllib.request
@@ -41,6 +42,22 @@ def wait_until(check: Callable[[], bool], timeout: float, interval: float = 0.2)
             return False
         time.sleep(interval)
     return True
+
+
+def port_in_use(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def ensure_ports_free(ports: list[int]) -> None:
+    """The readiness checks below only ask "does something answer on this port?".
+    A Prysm process left over from a crash would answer too, so refuse instead."""
+    busy = [p for p in ports if port_in_use(p)]
+    if busy:
+        raise StartError(
+            f"Port {', '.join(map(str, busy))} is already in use, probably by Prysm processes left over "
+            "from a crash. Restart Decky Loader (or the device) and try again.")
 
 
 def http_json(url: str, timeout: float = 1) -> dict | None:
@@ -150,6 +167,7 @@ class MpegtsPipeline(Pipeline):
     def start(self) -> None:
         if not os.path.isfile(self.server_script):
             raise StartError(f"Stream server not found: {self.server_script}")
+        ensure_ports_free([config.VIEWER_PORT])
         self.server = ManagedProcess(
             "Stream server",
             self._python_server("--quality", self.quality, "--card", self.card, "--render", self.render),
@@ -178,6 +196,7 @@ class WebRtcPipeline(Pipeline):
         mediamtx = os.path.join(self.plugin_dir, "bin", "mediamtx")
         if not os.path.isfile(mediamtx):
             raise StartError(f"MediaMTX not found: {mediamtx}")
+        ensure_ports_free([config.VIEWER_PORT, *config.MEDIAMTX_TCP_PORTS])
         os.chmod(mediamtx, 0o755)
         self.mediamtx = ManagedProcess(
             "MediaMTX", [mediamtx, os.path.join(self.plugin_dir, "bin", "mediamtx.yml")],
@@ -205,7 +224,7 @@ class WebRtcPipeline(Pipeline):
         try:
             self._start_capture()
             return True
-        except StartError:
+        except Exception:  # anything: fall back to a full restart
             return False
 
     def stats(self) -> dict:
@@ -292,15 +311,19 @@ class StreamEngine:
         try:
             self.start(self._quality, self._method)
             return True
-        except StartError as e:
+        except Exception as e:  # StartError, or anything unexpected: stop cleanly and say why
+            self.stop()
             self.last_error = f"Streaming stopped: {e}"
             self._log.error(self.last_error)
             return False
 
+    # Read by QAM polls without the lock: take the pipeline once.
+
     def stats(self) -> dict:
-        if self._pipeline is None:
+        pipeline = self._pipeline
+        if pipeline is None:
             return {"clients": 0, "total_bytes": 0, "capture_alive": False, "quality": "", "method": ""}
-        return {**self._pipeline.stats(), "quality": self._quality, "method": self._method}
+        return {**pipeline.stats(), "quality": self._quality, "method": self._method}
 
     def viewer_url(self) -> str:
         return f"http://{config.local_ip()}:{config.VIEWER_PORT}/" if self._pipeline else ""

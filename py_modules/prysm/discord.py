@@ -101,9 +101,10 @@ class DiscordIPC:
                 break
             data += chunk
         try:
-            return op, json.loads(data.decode("utf-8"))
+            payload = json.loads(data.decode("utf-8"))
         except ValueError:
             return op, None
+        return op, payload if isinstance(payload, dict) else None
 
 
 class DiscordApp:
