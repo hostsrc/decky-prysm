@@ -45,23 +45,10 @@ class FakeEngine:
         return {"clients": self.clients}
 
 
-class FakeSleepBlock:
-    def __init__(self):
-        self.held = False
-
-    def hold(self):
-        self.held = True
-        return True
-
-    def release(self):
-        self.held = False
-
-
 def make_plugin():
     plugin = main.Plugin()
     plugin._setup()
     plugin.engine = FakeEngine()
-    plugin.awake = FakeSleepBlock()
     return plugin
 
 
@@ -167,13 +154,13 @@ def test_sleep_is_blocked_only_while_someone_watches(decky):
         plugin = make_plugin()
         await plugin.viewer_start()
         await plugin._watch_stream()
-        nobody = plugin.awake.held
+        nobody = plugin.awake
         plugin.engine.clients = 2
         await plugin._watch_stream()
-        watched = plugin.awake.held
+        watched = plugin.awake
         plugin.engine.clients = 0
         await plugin._watch_stream()
-        left = plugin.awake.held
+        left = plugin.awake
         return nobody, watched, left
     assert run(scenario()) == (False, True, False)
 
@@ -185,7 +172,7 @@ def test_keep_awake_off_never_blocks_sleep(decky):
         await plugin.viewer_start()
         plugin.engine.clients = 3
         await plugin._watch_stream()
-        return plugin.awake.held
+        return plugin.awake
     assert run(scenario()) is False
 
 
@@ -195,12 +182,39 @@ def test_stopping_or_failing_releases_the_block(decky):
         await plugin.viewer_start()
         plugin.engine.clients = 1
         await plugin._watch_stream()
-        held_live = plugin.awake.held
+        held_live = plugin.awake
         await plugin.viewer_stop()
-        after_stop = plugin.awake.held
+        after_stop = plugin.awake
         await plugin.viewer_start()
         await plugin._watch_stream()
         plugin.engine.recover_ok = False
         await plugin._watch_stream()
-        return held_live, after_stop, plugin.awake.held, plugin.mode
+        return held_live, after_stop, plugin.awake, plugin.mode
     assert run(scenario()) == (True, False, False, "idle")
+
+
+def test_awake_changes_are_sent_to_the_frontend_once(decky):
+    async def scenario():
+        plugin = make_plugin()
+        await plugin.viewer_start()
+        plugin.engine.clients = 1
+        await plugin._watch_stream()
+        await plugin._watch_stream()  # unchanged: no second event
+        await plugin.viewer_stop()
+    run(scenario())
+    events = [e for e in decky.emitted if e[0] == "awake_changed"]
+    assert events == [("awake_changed", True), ("awake_changed", False)]
+
+
+def test_leftover_v030_sleep_blocks_are_ended(monkeypatch):
+    calls = []
+    monkeypatch.setattr(main.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    main.end_v030_sleep_blocks()
+    assert calls == [["pkill", "-f", "^systemd-inhibit --what=sleep --who=Prysm "]]
+
+
+def test_v030_cleanup_pattern_matches_only_its_own_command():
+    import re
+    v030 = "systemd-inhibit --what=sleep --who=Prysm --why=Someone is watching the stream --mode=block sleep infinity"
+    assert re.search(main.V030_SLEEP_BLOCK, v030)
+    assert not re.search(main.V030_SLEEP_BLOCK, "systemd-inhibit --what=sleep --who=Steam --mode=block sleep 1")
