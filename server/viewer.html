@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Prysm</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{background:#0a0a12;color:#e8e8f0;font-family:system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:12px;padding:8px 12px;background:#11111c;border-bottom:1px solid rgba(255,255,255,.06);flex:none}
+.logo{font-weight:800;letter-spacing:.04em;background:linear-gradient(135deg,#a855f7,#3b82f6);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+nav{display:flex;gap:6px;overflow-x:auto;flex:1;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:none;padding:7px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);color:#c8c8d8;font:600 .82rem system-ui;cursor:pointer;white-space:nowrap}
+nav button:hover{background:rgba(255,255,255,.09)}
+nav button[aria-pressed=true]{background:linear-gradient(135deg,rgba(168,85,247,.35),rgba(59,130,246,.35));border-color:rgba(168,85,247,.6);color:#fff}
+nav button.off{opacity:.45}
+nav button .n{opacity:.55;font-weight:500;margin-left:6px}
+.tools{display:flex;gap:6px;flex:none}
+.tools button{padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.08);background:transparent;color:#c8c8d8;font:600 .8rem system-ui;cursor:pointer}
+.tools button:hover{background:rgba(255,255,255,.08)}
+main{flex:1;display:grid;gap:4px;padding:4px;min-height:0;background:#000}
+main.n1{grid-template-columns:1fr}
+main.n2{grid-template-columns:1fr 1fr}
+main.n3,main.n4{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+main.n5,main.n6{grid-template-columns:1fr 1fr 1fr;grid-template-rows:1fr 1fr}
+main.n7,main.n8,main.n9{grid-template-columns:1fr 1fr 1fr;grid-template-rows:1fr 1fr 1fr}
+@media (orientation:portrait){main.n2{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+.tile{position:relative;min-width:0;min-height:0;background:#05050a;border-radius:6px;overflow:hidden}
+main:not(.n1) .tile{cursor:zoom-in}
+.tile video{width:100%;height:100%;object-fit:contain;display:block}
+.tag{position:absolute;left:8px;top:8px;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.55);font:600 .75rem system-ui;display:flex;align-items:center;gap:6px;pointer-events:none}
+.dot{width:7px;height:7px;border-radius:50%;background:#ef4444}
+.dot.on{background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.7)}
+.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.5);font-size:.9rem;text-align:center;padding:16px;pointer-events:none}
+.empty{grid-column:1/-1;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.5);text-align:center;padding:24px;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">PRYSM</span>
+  <nav id="tabs" aria-label="Streams"></nav>
+  <div class="tools">
+    <button id="mute" title="Mute / unmute (m)">Unmute</button>
+    <button id="fs" title="Fullscreen (f)">Fullscreen</button>
+  </div>
+</header>
+<main id="stage" class="n1"></main>
+<script>
+"use strict";
+// Prysm multi-stream viewer (WebRTC mode).
+// Streams come from MediaMTX via /api/streams: "screen" is the whole display,
+// p1..p8 are per-player views (PartyDeck). Pick one, or "All" for a grid.
+// The choice lives in the URL hash (#p2, #all), so a phone can bookmark "Player 2".
+
+const POLL_MS = 3000, RETRY_MS = 2000, ICE_GATHER_MS = 1500;
+const VALID_VIEW = /^(screen|p[1-8]|all)$/;
+const stage = document.getElementById("stage"), tabs = document.getElementById("tabs");
+let streams = [];            // [{name,label,ready,viewers}]
+let view = VALID_VIEW.test(location.hash.slice(1)) ? location.hash.slice(1) : "screen";
+let muted = true;
+const conns = new Map();     // name → {pc, tile, video, session, retry}
+
+// ── WHEP: one RTCPeerConnection per visible stream ──
+async function connect(name) {
+  const c = conns.get(name);
+  const pc = new RTCPeerConnection();
+  c.pc = pc;
+  pc.addTransceiver("video", {direction: "recvonly"});
+  pc.addTransceiver("audio", {direction: "recvonly"});
+  pc.ontrack = (e) => {
+    if (!c.video.srcObject) c.video.srcObject = new MediaStream();
+    c.video.srcObject.addTrack(e.track);
+    c.video.play().catch(() => {});
+  };
+  pc.onconnectionstatechange = () => {
+    setStatus(c, pc.connectionState === "connected", pc.connectionState);
+    if (["failed", "disconnected", "closed"].includes(pc.connectionState) && conns.get(name) === c) scheduleRetry(name);
+  };
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    await iceGathered(pc);
+    const res = await fetch(`/whep/${name}`, {method: "POST", headers: {"Content-Type": "application/sdp"}, body: pc.localDescription.sdp});
+    if (res.status !== 201) throw new Error(`WHEP ${res.status}`);
+    c.session = res.headers.get("Location");
+    await pc.setRemoteDescription({type: "answer", sdp: await res.text()});
+  } catch (err) {
+    setStatus(c, false, "waiting");
+    if (conns.get(name) === c) scheduleRetry(name);
+  }
+}
+
+function iceGathered(pc) {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((done) => {
+    const t = setTimeout(done, ICE_GATHER_MS);
+    pc.addEventListener("icegatheringstatechange", () => {
+      if (pc.iceGatheringState === "complete") { clearTimeout(t); done(); }
+    });
+  });
+}
+
+function scheduleRetry(name) {
+  const c = conns.get(name);
+  if (!c || c.retry) return;
+  closePeer(c);
+  c.retry = setTimeout(() => { c.retry = null; if (conns.get(name) === c) connect(name); }, RETRY_MS);
+}
+
+function closePeer(c) {
+  if (c.session) fetch(c.session, {method: "DELETE"}).catch(() => {});
+  c.session = null;
+  if (c.pc) { c.pc.onconnectionstatechange = null; c.pc.close(); c.pc = null; }
+  if (c.video.srcObject) { c.video.srcObject.getTracks().forEach((t) => t.stop()); c.video.srcObject = null; }
+}
+
+function drop(name) {
+  const c = conns.get(name);
+  if (!c) return;
+  clearTimeout(c.retry);
+  conns.delete(name);
+  closePeer(c);
+  c.tile.remove();
+}
+
+// ── Tiles ──
+function makeTile(name) {
+  const tile = document.createElement("div");
+  tile.className = "tile";
+  tile.dataset.stream = name;
+  tile.innerHTML = '<video autoplay playsinline muted></video><span class="tag"><span class="dot"></span><span class="lbl"></span></span><div class="msg">Connecting…</div>';
+  const c = {tile, video: tile.querySelector("video"), pc: null, session: null, retry: null};
+  c.video.muted = muted;
+  tile.querySelector(".lbl").textContent = labelOf(name);
+  tile.addEventListener("click", () => { if (view === "all") select(name); });
+  conns.set(name, c);
+  connect(name);
+  return c;
+}
+
+function setStatus(c, live, text) {
+  c.tile.querySelector(".dot").classList.toggle("on", live);
+  c.tile.querySelector(".msg").textContent = live ? "" : (text === "waiting" ? "Waiting for stream…" : "Connecting…");
+}
+
+function labelOf(name) {
+  const s = streams.find((x) => x.name === name);
+  return s ? s.label : (name === "screen" ? "Screen" : `Player ${name.slice(1)}`);
+}
+
+// ── Layout: which streams should be on screen ──
+function wanted() {
+  if (view === "all") return streams.filter((s) => s.ready).map((s) => s.name);
+  return [view];
+}
+
+function render() {
+  const want = wanted();
+  for (const name of [...conns.keys()]) if (!want.includes(name)) drop(name);
+  stage.querySelector(".empty")?.remove();
+  for (const name of want) {
+    const c = conns.get(name) || makeTile(name);
+    stage.appendChild(c.tile);   // keeps order: Screen, Player 1, Player 2…
+  }
+  if (!want.length) {
+    stage.insertAdjacentHTML("beforeend", '<div class="empty">No streams are live yet.<br>Start streaming from the Prysm panel on the device.</div>');
+  }
+  stage.className = "n" + Math.max(1, want.length);
+  renderTabs();
+}
+
+function renderTabs() {
+  const items = streams.map((s) => ({name: s.name, label: s.label, ready: s.ready, viewers: s.viewers}));
+  if (view !== "all" && !items.some((s) => s.name === view)) items.push({name: view, label: labelOf(view), ready: false, viewers: 0});
+  if (items.filter((s) => s.ready).length > 1) items.push({name: "all", label: "All", ready: true, viewers: 0});
+  tabs.replaceChildren(...items.map((s) => {
+    const b = document.createElement("button");
+    b.textContent = s.label;
+    if (s.viewers) b.insertAdjacentHTML("beforeend", `<span class="n">${Number(s.viewers)}</span>`);
+    b.setAttribute("aria-pressed", String(s.name === view));
+    b.classList.toggle("off", !s.ready);
+    const key = s.name === "all" ? "g" : s.name === "screen" ? "0" : s.name.slice(1);
+    b.title = `${s.name === "all" ? "Every live stream" : s.label}${s.ready ? "" : " (not live)"} - key ${key}`;
+    b.onclick = () => select(s.name);
+    return b;
+  }));
+}
+
+function select(name) {
+  if (!VALID_VIEW.test(name)) return;
+  view = name;
+  history.replaceState(null, "", "#" + name);
+  render();
+}
+
+// ── Stream list ──
+async function poll() {
+  try {
+    const res = await fetch("/api/streams", {cache: "no-store"});
+    const data = await res.json();
+    streams = data.streams || [];
+  } catch { /* keep the last list; tiles retry on their own */ }
+  render();
+}
+
+// ── Controls ──
+document.getElementById("mute").onclick = toggleMute;
+document.getElementById("fs").onclick = toggleFs;
+function toggleMute() {
+  muted = !muted;
+  for (const c of conns.values()) c.video.muted = muted;
+  document.getElementById("mute").textContent = muted ? "Unmute" : "Mute";
+}
+function toggleFs() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.();
+}
+addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "0") select("screen");
+  else if (/^[1-8]$/.test(e.key)) select("p" + e.key);
+  else if (e.key === "g") select("all");
+  else if (e.key === "f") toggleFs();
+  else if (e.key === "m") toggleMute();
+});
+addEventListener("hashchange", () => {
+  const h = location.hash.slice(1);
+  if (h !== view) select(h);
+});
+
+poll();
+setInterval(poll, POLL_MS);
+</script>
+</body>
+</html>

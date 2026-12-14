@@ -42,7 +42,7 @@ jobs:
           mkdir -p Prysm/{dist,server,bin,defaults}
           cp plugin.json package.json main.py LICENSE README.md Prysm/
           cp dist/index.js Prysm/dist/
-          cp server/stream_server.py Prysm/server/
+          cp server/stream_server.py server/viewer.html Prysm/server/
           cp bin/mediamtx.yml Prysm/bin/
           cp defaults/settings.json Prysm/defaults/
           cp mediamtx Prysm/bin/
