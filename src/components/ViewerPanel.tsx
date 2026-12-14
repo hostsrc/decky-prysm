@@ -189,6 +189,7 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
           <PanelSectionRow>
             <DropdownItem
               label="Method"
+              layout="below"
               rgOptions={METHOD_OPTIONS}
               selectedOption={settings.stream_method ?? "mpegts"}
               onChange={async (opt: { data: string; label: string }) => {
@@ -202,6 +203,7 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
             <PanelSectionRow>
               <DropdownItem
                 label="Engine"
+                layout="below"
                 rgOptions={ENGINE_OPTIONS}
                 selectedOption={settings.webrtc_engine ?? "rust"}
                 onChange={async (opt: { data: string; label: string }) => {
@@ -229,8 +231,9 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
           <PanelSectionRow>
             <DropdownItem
               label="Quality"
+              layout="below"
               rgOptions={QUALITY_OPTIONS}
-              selectedOption={settings.viewer_quality ?? "720p30"}
+              selectedOption={settings.viewer_quality ?? "720p60"}
               onChange={async (opt: { data: string; label: string }) => {
                 await setSetting("viewer_quality", opt.data);
                 onSettingsRefresh();
