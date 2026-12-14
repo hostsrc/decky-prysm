@@ -13,9 +13,11 @@ from pathlib import Path
 from .config import DEFAULT_QUALITY, PRESETS, STREAM_METHODS, WEBRTC_ENGINES
 
 # key → (default, allowed values)
-SCHEMA: dict[str, tuple[str, tuple[str, ...]]] = {
+SCHEMA: dict[str, tuple[object, tuple[object, ...]]] = {
     "stream_method": ("mpegts", STREAM_METHODS),
     "webrtc_engine": ("mediamtx", WEBRTC_ENGINES),  # "rust" is experimental until tested on a Deck
+    # One stream per PartyDeck player (p1..p8); Rust engine only. docs/specs/native-pipewire-capture.md
+    "per_player_streams": (False, (False, True)),
     "viewer_quality": (DEFAULT_QUALITY, tuple(PRESETS)),
     "preferred_client": ("vesktop", ("vesktop", "discord")),  # Discord Go Live
 }
@@ -27,21 +29,22 @@ class Settings:
         self._log = logger
         self._data = self._load()
 
-    def get(self, key: str) -> str:
+    def get(self, key: str):
         return self._data[key]
 
     def set(self, key: str, value: object) -> None:
         if key not in SCHEMA:
             raise ValueError(f"unknown setting {key!r}")
-        if value not in SCHEMA[key][1]:
+        if not any(value is allowed or (type(value) is type(allowed) and value == allowed)
+                   for allowed in SCHEMA[key][1]):  # strict: 1 is not True
             raise ValueError(f"{value!r} is not a valid {key}")
         self._data[key] = value
         self._save()
 
-    def all(self) -> dict[str, str]:
+    def all(self) -> dict[str, object]:
         return dict(self._data)
 
-    def _load(self) -> dict[str, str]:
+    def _load(self) -> dict[str, object]:
         saved: dict = {}
         if self._path.exists():
             try:
@@ -51,7 +54,8 @@ class Settings:
         if not isinstance(saved, dict):
             saved = {}
         return {
-            key: saved[key] if saved.get(key) in allowed else default
+            key: saved[key] if any(saved.get(key) is a or (type(saved.get(key)) is type(a) and saved.get(key) == a)
+                                   for a in allowed) else default
             for key, (default, allowed) in SCHEMA.items()
         }
 

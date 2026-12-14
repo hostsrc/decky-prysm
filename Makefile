@@ -5,6 +5,7 @@ ZIP_NAME := Prysm-v$(VERSION).zip
 MEDIAMTX := build/mediamtx
 # Optional: a static Linux prysm-engine (CI artifact, or a musl build) placed here
 ENGINE   := build/prysm-engine
+PWCAPTURE := build/prysm-pwcapture
 DECK_USER ?= deck
 
 build:
@@ -23,7 +24,7 @@ $(MEDIAMTX):
 	scripts/fetch-mediamtx.sh $@
 
 dist: build $(MEDIAMTX)
-	scripts/package.sh $(ZIP_NAME) $(MEDIAMTX) $(wildcard $(ENGINE))
+	scripts/package.sh $(ZIP_NAME) $(MEDIAMTX) "$(wildcard $(ENGINE))" "$(wildcard $(PWCAPTURE))"
 
 # make deploy DECK_IP=192.168.1.50   (installs the zip with install.sh; asks for sudo on the device)
 deploy: dist

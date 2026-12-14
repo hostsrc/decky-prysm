@@ -52,6 +52,45 @@ def test_command_lines(tmp_path, monkeypatch, free_port):
     assert [proc.log_name for proc in p.processes] == ["engine.log", "ffmpeg_webrtc.log"]
 
 
+def test_per_player_adds_the_helper_and_its_flags(tmp_path, monkeypatch, free_port):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "prysm-engine").write_text("")
+    monkeypatch.setattr(config, "VIEWER_PORT", free_port)
+    p = RustWebRtcPipeline(str(tmp_path), "720p30", "/dev/dri/card1", "/dev/dri/renderD129", {}, per_player=True)
+    with pytest.raises(StartError, match="Per-player helper not found"):
+        p.start()
+    (tmp_path / "bin" / "prysm-pwcapture").write_text("")
+    started = []
+    monkeypatch.setattr(engine.ManagedProcess, "start_and_wait", lambda self, ready: started.append(self))
+    monkeypatch.setattr(RustWebRtcPipeline, "_start_capture", lambda self: None)
+    p.start()
+    cmd = started[0].cmd
+    assert "--per-player" in cmd
+    assert cmd[cmd.index("--pwcapture") + 1].endswith("bin/prysm-pwcapture")
+    assert cmd[cmd.index("--render") + 1] == "/dev/dri/renderD129"
+    assert cmd[cmd.index("--player-base-port") + 1] == "5006"
+    assert cmd[cmd.index("--log-dir") + 1] == config.LOG_DIR
+
+
+def test_per_player_off_passes_no_player_flags(tmp_path, monkeypatch, free_port):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "prysm-engine").write_text("")
+    monkeypatch.setattr(config, "VIEWER_PORT", free_port)
+    started = []
+    monkeypatch.setattr(engine.ManagedProcess, "start_and_wait", lambda self, ready: started.append(self))
+    monkeypatch.setattr(RustWebRtcPipeline, "_start_capture", lambda self: None)
+    RustWebRtcPipeline(str(tmp_path), "720p30", "c", "r", {}).start()
+    assert "--per-player" not in started[0].cmd
+
+
+def test_players_are_counted_from_engine_streams(monkeypatch):
+    p = RustWebRtcPipeline("/plugin", "720p30", "c", "r", {})
+    monkeypatch.setattr(RustWebRtcPipeline, "_engine_stats", staticmethod(lambda: {
+        "capture_alive": True, "streams": {"screen": {}, "p1": {}, "p2": {}}}))
+    p.ffmpeg = Alive(True)
+    assert p.stats()["players"] == 2
+
+
 class Alive:
     def __init__(self, alive):
         self.alive = alive
@@ -62,7 +101,7 @@ def test_stats_need_both_ffmpeg_and_the_engine(monkeypatch):
     monkeypatch.setattr(RustWebRtcPipeline, "_engine_stats",
                         staticmethod(lambda: {"clients": 2, "total_bytes": 99, "capture_alive": True}))
     p.ffmpeg = Alive(True)
-    assert p.stats() == {"clients": 2, "total_bytes": 99, "capture_alive": True}
+    assert p.stats() == {"clients": 2, "total_bytes": 99, "capture_alive": True, "players": 0}
     p.ffmpeg = Alive(False)
     assert p.stats()["capture_alive"] is False
 

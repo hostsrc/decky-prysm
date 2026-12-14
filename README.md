@@ -80,7 +80,7 @@ Download `Prysm-v0.2.1.zip` from [Releases](https://github.com/hostsrc/decky-pry
 5. Tap **Start Streaming**
 6. Open the URL on any device on the same network (both methods use port 7770)
 
-With WebRTC, **Engine** picks what serves it: MediaMTX (default) or the Rust engine (experimental, see [docs/specs/rust-engine-parity.md](docs/specs/rust-engine-parity.md)).
+With WebRTC, **Engine** picks what serves it: MediaMTX (default) or the Rust engine (experimental, see [docs/specs/rust-engine-parity.md](docs/specs/rust-engine-parity.md)). With the Rust engine, **Per-player streams (PartyDeck)** gives each PartyDeck player their own stream (`#p1`, `#p2`, …; see [docs/specs/native-pipewire-capture.md](docs/specs/native-pipewire-capture.md)). Untested on a Deck so far.
 
 In the WebRTC viewer, keys `0` (screen), `1`-`8` (players), `g` (all), `f` (fullscreen) and `m` (mute) switch views.
 
@@ -106,7 +106,7 @@ If it picks the wrong one, set `PRYSM_DRM_CARD` and `PRYSM_RENDER_NODE` (for exa
 ### Troubleshooting
 
 If streaming does not start, the error is shown in a toast and the logs are in `/tmp/prysm/`:
-`server.log` and `ffmpeg.log` (MPEG-TS), `mediamtx.log`, `ffmpeg_rtsp.log` and `viewer.log` (WebRTC with MediaMTX), `engine.log` and `ffmpeg_webrtc.log` (WebRTC with the Rust engine).
+`server.log` and `ffmpeg.log` (MPEG-TS), `mediamtx.log`, `ffmpeg_rtsp.log` and `viewer.log` (WebRTC with MediaMTX), `engine.log` and `ffmpeg_webrtc.log` (WebRTC with the Rust engine), `pwcapture-p<n>.log` and `ffmpeg-p<n>.log` (per-player streams).
 
 ## QAM Panel
 

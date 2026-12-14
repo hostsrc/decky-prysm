@@ -17,8 +17,8 @@ class FakeEngine:
         self.last_error = ""
         self.calls = []
 
-    def start(self, quality, method, webrtc_engine="mediamtx"):
-        self.calls.append(("start", quality, method, webrtc_engine))
+    def start(self, quality, method, webrtc_engine="mediamtx", per_player=False):
+        self.calls.append(("start", quality, method, webrtc_engine, per_player))
         time.sleep(0.2)  # blocking, like real process start-up
         if self.fail:
             raise self.fail
@@ -59,7 +59,7 @@ def test_start_uses_saved_settings_and_reports_the_url(decky):
         return plugin, await plugin.viewer_start()
     plugin, result = run(scenario())
     assert result == {"success": True, "url": "http://10.0.0.2:7770/"}
-    assert plugin.engine.calls == [("start", "720p30", "webrtc", "mediamtx")]
+    assert plugin.engine.calls == [("start", "720p30", "webrtc", "mediamtx", False)]
     assert plugin.mode == "viewer" and ("mode_changed", "viewer") in decky.emitted
 
 

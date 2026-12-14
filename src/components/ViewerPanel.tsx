@@ -4,6 +4,7 @@ import {
   PanelSectionRow,
   DropdownItem,
   Field,
+  ToggleField,
 } from "@decky/ui";
 import { toaster } from "@decky/api";
 import {
@@ -138,6 +139,11 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
               {stats.clients}
             </Field>
           </PanelSectionRow>
+          {settings.per_player_streams && settings.webrtc_engine === "rust" && (
+            <PanelSectionRow>
+              <Field label="Players">{stats.players ?? 0}</Field>
+            </PanelSectionRow>
+          )}
           <PanelSectionRow>
             <Field label="Sent">
               {formatBytes(stats.total_bytes)}
@@ -174,6 +180,20 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
                 selectedOption={settings.webrtc_engine ?? "mediamtx"}
                 onChange={async (opt: { data: string; label: string }) => {
                   await setSetting("webrtc_engine", opt.data);
+                  onSettingsRefresh();
+                }}
+              />
+            </PanelSectionRow>
+          )}
+
+          {settings.stream_method === "webrtc" && settings.webrtc_engine === "rust" && (
+            <PanelSectionRow>
+              <ToggleField
+                label="Per-player streams (PartyDeck)"
+                description="Viewers can watch each PartyDeck player's own screen, including anything personal in their game."
+                checked={settings.per_player_streams ?? false}
+                onChange={async (on: boolean) => {
+                  await setSetting("per_player_streams", on);
                   onSettingsRefresh();
                 }}
               />

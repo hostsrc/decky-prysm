@@ -48,7 +48,14 @@ jobs:
         working-directory: backend
       - run: cp backend/target/x86_64-unknown-linux-musl/release/prysm-engine build/prysm-engine
 
-      - run: scripts/package.sh "Prysm-$GITHUB_REF_NAME.zip" build/mediamtx build/prysm-engine
+      # prysm-pwcapture links libpipewire-0.3: built in the Ubuntu 24.04 image (glibc 2.34+)
+      - run: docker build --platform linux/amd64 -t prysm-pwcapture-ci backend/pwcapture/ci
+      - run: >-
+          docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src/backend prysm-pwcapture-ci
+          cargo build --release -p prysm-pwcapture --target-dir /src/build/pwc-target
+      - run: cp build/pwc-target/release/prysm-pwcapture build/prysm-pwcapture
+
+      - run: scripts/package.sh "Prysm-$GITHUB_REF_NAME.zip" build/mediamtx build/prysm-engine build/prysm-pwcapture
 
       - name: Create release
         uses: softprops/action-gh-release@v2

@@ -139,7 +139,7 @@ class FakePipeline:
     instances = []
     fail_start = None
 
-    def __init__(self, plugin_dir, quality, card, render, env):
+    def __init__(self, plugin_dir, quality, card, render, env, per_player=False):
         self.args = (quality,)
         self.stopped = False
         self.dead_list = []

@@ -24,6 +24,7 @@ MEDIAMTX_TCP_PORTS = (8554, 8889, 9997)  # RTSP, WebRTC signalling, API
 # RUST_RTP_PORTS["screen"] on localhost; viewers' media uses one UDP port.
 RUST_RTP_PORTS = {"screen": 5004}
 RUST_WEBRTC_UDP_PORT = 18189
+RUST_PLAYER_BASE_PORT = 5006  # player n's RTP port: base + 2*(n-1); per-player streams only
 RTP_PACKET_SIZE = 1200  # keeps RTP + SRTP + UDP/IP under a 1500-byte MTU
 WEBRTC_ENGINES = ("mediamtx", "rust")
 

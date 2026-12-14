@@ -70,7 +70,7 @@ class Plugin:
     async def get_settings(self) -> dict:
         return self.settings.all()
 
-    async def set_setting(self, key: str, value: str) -> None:
+    async def set_setting(self, key: str, value: object) -> None:
         self.settings.set(key, value)  # ValueError for unknown keys or values
 
     # -- Status -------------------------------------------------------------
@@ -91,7 +91,8 @@ class Plugin:
             try:
                 await asyncio.to_thread(
                     self.engine.start, self.settings.get("viewer_quality"),
-                    self.settings.get("stream_method"), self.settings.get("webrtc_engine"))
+                    self.settings.get("stream_method"), self.settings.get("webrtc_engine"),
+                    self.settings.get("per_player_streams"))
             except StartError as e:
                 decky.logger.error(str(e))
                 return {"success": False, "error": str(e)}
