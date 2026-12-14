@@ -69,7 +69,7 @@ curl -sL https://raw.githubusercontent.com/hostsrc/decky-prysm/main/install.sh |
 ```
 
 ### From ZIP
-Download `Prysm-v0.2.0.zip` from [Releases](https://github.com/hostsrc/decky-prysm/releases), extract to `~/homebrew/plugins/`, restart Decky.
+Download `Prysm-v0.2.1.zip` from [Releases](https://github.com/hostsrc/decky-prysm/releases), extract to `~/homebrew/plugins/`, restart Decky.
 
 ## Usage
 
