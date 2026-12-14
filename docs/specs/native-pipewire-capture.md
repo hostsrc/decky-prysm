@@ -174,7 +174,7 @@ Phase gates: **phase 1** (R6) must show per-instance nodes readable by root befo
 | Slice | Tracker | What | Verified by |
 |---|---|---|---|
 | 1 | R6 🙋 | Owner runs `research/partydeck_probe.sh --long` in Game Mode during a 2-player PartyDeck session and sends the archive | Archive shows: the number of `gamescope` Video/Source nodes, their pids and parents, a root-side frame grab per node, formats |
-| 2 | R7 | `backend/pwcapture/` crate with `list` subcommand; CI builds it in an Ubuntu 22.04 container (glibc 2.35, libpipewire 0.3.48 headers) for SteamOS compatibility | CI: a headless PipeWire with a test video source (`gst-launch-1.0 videotestsrc ! pipewiresink`) shows up in `list` JSON |
+| 2 | R7 | `backend/pwcapture/` crate with `list` subcommand; CI builds it in an Ubuntu 24.04 container (22.04's libpipewire 0.3.48 headers don't compile the pipewire crate 0.10; the binary needs only GLIBC_2.34 symbols and `libpipewire-0.3.so.0`) | CI: a headless PipeWire with a test video source (`gst-launch-1.0 videotestsrc ! pipewiresink`) shows up in `list` JSON |
 | 3 | R8 | Helper capture: NV12/BGRx negotiation, frame pacing with repeats, raw output, size line on stderr | CI: capture 60 frames from the test source and check the frame count and size; a static source still yields 30 fps |
 | 4 | R9 | Engine: discovery loop, helper + FFmpeg pairs per player, dynamic `p<n>` streams, restart with backoff (needs parity R2) | CI e2e: two test sources → `p1` and `p2` playing in headless Chrome (libx264 instead of VAAPI in CI); stopping one source greys `p2` and the other keeps playing |
 | 5 | R10 | Python and QAM: `per_player_streams` setting and toggle; package `prysm-pwcapture` | pytest; packaged Decky-style e2e as in #8 |
@@ -196,7 +196,7 @@ Merge order: R6 gate → R7 → R8 → R9 (after parity R2) → R10 (after parit
 - Off by default (`per_player_streams = false`), and only offered with the Rust engine.
 - Logs: `/tmp/prysm/pwcapture-p<n>.log` and `ffmpeg-p<n>.log`, kept small (warning level), since `/tmp` is RAM.
 - Rollback: toggle off. The `screen` stream and the rest of the engine are unaffected.
-- Packaging: `bin/prysm-pwcapture`, built by CI in the Ubuntu 22.04 container, about 1–3 MB [Assumption].
+- Packaging: `bin/prysm-pwcapture`, built by CI in the Ubuntu 24.04 container, about 0.7 MB (arm64 build measured; amd64 shown by CI).
 
 ## 10. Open questions (recommended defaults)
 
@@ -206,8 +206,9 @@ Merge order: R6 gate → R7 → R8 → R9 (after parity R2) → R10 (after parit
    0.5 s-apart launch order.
 3. **Also capture `screen` from the main gamescope node instead of kmsgrab?** Default: no in v1. Add it as an
    opt-in after R11, since it could also sidestep kmsgrab's format-change crashes and plane issues (#6).
-4. **Build container for the helper?** Default: Ubuntu 22.04 (older glibc than SteamOS 3.x, libpipewire 0.3 ABI), so
-   the binary loads on the Deck's newer libraries.
+4. **Build container for the helper?** Decided in R7: Ubuntu 24.04. 22.04 was the first choice, but libspa 0.10.1
+   does not compile against its 0.3.48 headers (`spa_video_info_raw.flags`, `spa_meta_first` missing). The binary
+   still needs only GLIBC_2.34 and the stable `libpipewire-0.3.so.0` ABI, both older than SteamOS 3.x ships.
 
 ## Not verified while planning
 
@@ -219,7 +220,8 @@ Merge order: R6 gate → R7 → R8 → R9 (after parity R2) → R10 (after parit
   differs under the SDL backend.
 - CPU, memory bandwidth and power for 4 concurrent pipe-fed `h264_vaapi` encoders on Van Gogh, and how many encode
   sessions the GPU allows.
-- That a helper built on Ubuntu 22.04 against libpipewire 0.3.48 headers loads and works on SteamOS's libpipewire.
+- That a helper built on Ubuntu 24.04 against libpipewire 1.0.5 headers loads and works on SteamOS's libpipewire
+  (it links only `libpipewire-0.3.so.0` and needs GLIBC_2.34; the Deck's PipeWire may be 1.2.x).
 - That gamescope honours `requested_size` from a non-portal consumer.
 - The PartyDeck facts (launch order, KWin nesting) come from the issue #1 research of v0.8.5; newer PartyDeck
   versions may differ.
