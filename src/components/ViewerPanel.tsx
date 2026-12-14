@@ -3,7 +3,6 @@ import {
   ButtonItem,
   PanelSectionRow,
   DropdownItem,
-  ToggleField,
   Field,
 } from "@decky/ui";
 import { toaster } from "@decky/api";
@@ -140,7 +139,7 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
           </PanelSectionRow>
           <PanelSectionRow>
             <Field label="Encoder">
-              {stats.ffmpeg_alive ? "Active" : "Down"} · {stats.quality} · {stats.method?.toUpperCase()}
+              {stats.capture_alive ? "Active" : "Down"} · {stats.quality} · {stats.method?.toUpperCase()}
             </Field>
           </PanelSectionRow>
         </>
@@ -173,16 +172,6 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
             />
           </PanelSectionRow>
 
-          <PanelSectionRow>
-            <ToggleField
-              label="Audio"
-              checked={settings.audio_enabled ?? true}
-              onChange={async (val: boolean) => {
-                await setSetting("audio_enabled", val);
-                onSettingsRefresh();
-              }}
-            />
-          </PanelSectionRow>
         </>
       )}
     </>

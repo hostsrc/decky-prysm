@@ -1,16 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { definePlugin } from "@decky/api";
-import {
-  PanelSection,
-  PanelSectionRow,
-  ButtonItem,
-  Field,
-} from "@decky/ui";
+import { PanelSection, PanelSectionRow, Field } from "@decky/ui";
 import { FaProjectDiagram } from "react-icons/fa";
 
 import { ViewerPanel } from "./components/ViewerPanel";
 import { usePrysmStatus } from "./hooks/usePrysmStatus";
-import { getSettings, stopAll, type PrysmSettings } from "./lib/backend";
+import { getSettings, type PrysmSettings } from "./lib/backend";
 
 function PrysmRoot() {
   const { status, loading, refresh } = usePrysmStatus();
@@ -18,8 +13,7 @@ function PrysmRoot() {
 
   const refreshSettings = useCallback(async () => {
     try {
-      const s = await getSettings();
-      setSettings(s);
+      setSettings(await getSettings());
     } catch {
       // Backend not ready
     }
@@ -39,21 +33,15 @@ function PrysmRoot() {
     );
   }
 
-  const isLive = status.mode === "viewer";
-
   return (
-    <>
-      <PanelSection title="PRYSM">
-        <ViewerPanel
-          status={status}
-          settings={settings}
-          onRefresh={refresh}
-          onSettingsRefresh={refreshSettings}
-        />
-
-        {/* Stop handled by the ViewerPanel button */}
-      </PanelSection>
-    </>
+    <PanelSection title="PRYSM">
+      <ViewerPanel
+        status={status}
+        settings={settings}
+        onRefresh={refresh}
+        onSettingsRefresh={refreshSettings}
+      />
+    </PanelSection>
   );
 }
 
@@ -61,5 +49,4 @@ export default definePlugin(() => ({
   name: "Prysm",
   content: <PrysmRoot />,
   icon: <FaProjectDiagram />,
-  onDismount() {},
 }));
