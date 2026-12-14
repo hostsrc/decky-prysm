@@ -1,0 +1,73 @@
+"""Fixed values shared by the plugin backend and server/stream_server.py.
+
+Keep STREAM_NAME in sync with the paths in bin/mediamtx.yml
+(tests/test_config.py checks it).
+"""
+
+from __future__ import annotations
+
+import os
+import pwd
+import socket
+
+# Viewers open http://<device>:VIEWER_PORT/ for both methods.
+VIEWER_PORT = 7770
+
+# MediaMTX (WebRTC method only), all on localhost; see bin/mediamtx.yml.
+MEDIAMTX_RTSP = "rtsp://127.0.0.1:8554"
+MEDIAMTX_WEBRTC = "http://127.0.0.1:8889"
+MEDIAMTX_API = "http://127.0.0.1:9997"
+
+# "screen" is the whole display; p1..p8 are per-player views (PartyDeck, #1).
+STREAM_NAME = r"(screen|p[1-8])"
+
+# Logs of every process Prysm starts. /tmp is RAM on SteamOS: keep them small.
+LOG_DIR = "/tmp/prysm"
+
+# Quality presets: name → (max output height or None for the screen's own
+# size, frames per second, bitrate in kbit/s). The QAM dropdown in
+# src/components/ViewerPanel.tsx lists the same names.
+PRESETS = {
+    "480p30":   (480, 30, 2500),
+    "720p30":   (720, 30, 5000),
+    "720p60":   (720, 60, 8000),
+    "1080p30":  (1080, 30, 8000),
+    "1080p60":  (1080, 60, 12000),
+    "1440p60":  (1440, 60, 20000),
+    "native60": (None, 60, 30000),
+}
+DEFAULT_QUALITY = "720p30"
+
+STREAM_METHODS = ("mpegts", "webrtc")
+
+
+def log_path(name: str) -> str:
+    return os.path.join(LOG_DIR, name)
+
+
+def user_runtime_dir(user: str | None = None) -> str:
+    """XDG_RUNTIME_DIR of the desktop user (Decky's backend runs as root).
+
+    Uses DECKY_USER when Decky sets it; falls back to uid 1000, the default
+    user on SteamOS and Bazzite.
+    """
+    user = user or os.environ.get("DECKY_USER", "")
+    try:
+        uid = pwd.getpwnam(user).pw_uid if user else 1000
+    except KeyError:
+        uid = 1000
+    return f"/run/user/{uid}"
+
+
+def local_ip() -> str:
+    """The LAN address other devices use to reach this one.
+
+    Connecting a UDP socket sends nothing; it only asks the kernel which
+    interface would be used for that route.
+    """
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except OSError:
+        return "localhost"
