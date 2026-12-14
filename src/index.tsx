@@ -6,7 +6,8 @@ import { FaProjectDiagram } from "react-icons/fa";
 import { HelpPanel } from "./components/HelpPanel";
 import { ViewerPanel } from "./components/ViewerPanel";
 import { usePrysmStatus } from "./hooks/usePrysmStatus";
-import { getSettings, type PrysmSettings } from "./lib/backend";
+import { getSettings, getStatus, type PrysmSettings } from "./lib/backend";
+import { setKeepAwake } from "./lib/keepAwake";
 
 function PrysmRoot() {
   const { status, loading, refresh } = usePrysmStatus();
@@ -55,12 +56,22 @@ export default definePlugin(() => {
   const onStreamError = (message: string) => toaster.toast({ title: "Prysm", body: message });
   addEventListener<[string]>("stream_error", onStreamError);
 
+  // The backend says when someone is watching; hold Steam's suspend blocker
+  // meanwhile (lib/keepAwake.ts). Also sync once, in case the UI reloaded mid-stream.
+  const onAwakeChanged = (on: boolean) => setKeepAwake(on);
+  addEventListener<[boolean]>("awake_changed", onAwakeChanged);
+  getStatus()
+    .then((status) => setKeepAwake(status.awake))
+    .catch(() => {});
+
   return {
     name: "Prysm",
     content: <PrysmRoot />,
     icon: <FaProjectDiagram />,
     onDismount() {
       removeEventListener("stream_error", onStreamError);
+      removeEventListener("awake_changed", onAwakeChanged);
+      setKeepAwake(false);
     },
   };
 });

@@ -10,9 +10,9 @@ automatic recovery wait for each other.
 """
 
 import asyncio
+import subprocess
 
 import decky
-from prysm.awake import SleepBlock
 from prysm.discord import DiscordApp, DiscordIPC, toggle_go_live
 from prysm.engine import StartError, StreamEngine
 from prysm.settings import Settings
@@ -23,6 +23,20 @@ MONITOR_INTERVAL_S = 3
 IDLE, VIEWER, DISCORD = "idle", "viewer", "discord"
 
 
+# v0.3.0 held a logind sleep block in a systemd-inhibit child process that
+# outlived plugin restarts, so Steam's next suspend left the screen black.
+V030_SLEEP_BLOCK = "^systemd-inhibit --what=sleep --who=Prysm "
+
+
+def end_v030_sleep_blocks() -> None:
+    """End sleep blocks a v0.3.0 install left behind (no-op when there are none)."""
+    try:
+        subprocess.run(["pkill", "-f", V030_SLEEP_BLOCK], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 class Plugin:
     # -- Lifecycle ----------------------------------------------------------
 
@@ -31,13 +45,14 @@ class Plugin:
         self.engine = StreamEngine(decky.DECKY_PLUGIN_DIR, decky.logger)
         self.discord_ipc = DiscordIPC(decky.logger)
         self.discord_app = DiscordApp(decky.logger)
-        self.awake = SleepBlock(decky.logger)
+        self.awake = False  # the QAM frontend holds Steam's suspend blocker while True
         self.mode = IDLE
         self._lock = asyncio.Lock()
         self._monitoring = True
 
     async def _main(self) -> None:
         self._setup()
+        await asyncio.to_thread(end_v030_sleep_blocks)
         decky.logger.info("Prysm ready")
 
         # Processes die (FFmpeg does whenever Gamescope changes the framebuffer
@@ -60,19 +75,27 @@ class Plugin:
             if self.mode != VIEWER:
                 return
             if not await asyncio.to_thread(self.engine.check_and_recover):
-                await asyncio.to_thread(self.awake.release)
+                await self._set_awake(False)
                 await self._set_mode(IDLE)
                 await decky.emit("stream_error", self.engine.last_error or "Streaming stopped")
                 return
             await self._update_awake()
 
     async def _update_awake(self) -> None:
-        """Block sleep while the stream has viewers and the setting is on (prysm/awake.py)."""
+        """Keep the device awake while the stream has viewers and keep_awake is on."""
         viewers = (await asyncio.to_thread(self.engine.stats)).get("clients", 0)
-        if self.settings.get("keep_awake") and viewers > 0:
-            await asyncio.to_thread(self.awake.hold)
-        else:
-            await asyncio.to_thread(self.awake.release)
+        await self._set_awake(bool(self.settings.get("keep_awake")) and viewers > 0)
+
+    async def _set_awake(self, on: bool) -> None:
+        # Steam decides when to suspend (idle timer, power button), so the
+        # frontend holds Steam's own suspend blocker (src/lib/keepAwake.ts).
+        # A logind block was tried in v0.3.0: logind refused the suspend, but
+        # Steam had already blanked the screen and stayed black.
+        if on == self.awake:
+            return
+        self.awake = on
+        decky.logger.info("Keeping the device awake while someone watches" if on else "The device may sleep again")
+        await decky.emit("awake_changed", on)
 
     async def _set_mode(self, mode: str) -> None:
         self.mode = mode
@@ -95,7 +118,7 @@ class Plugin:
             "viewer_urls": await asyncio.to_thread(self.engine.viewer_addresses),
             "discord_running": await asyncio.to_thread(DiscordApp.is_running),
             "discord_ipc": self.discord_ipc.connected,
-            "awake": self.awake.held,  # sleep is blocked because someone is watching
+            "awake": self.awake,  # Steam suspend is blocked because someone is watching
         }
 
     # -- Streaming to browsers ----------------------------------------------
@@ -119,7 +142,7 @@ class Plugin:
     async def viewer_stop(self) -> dict:
         async with self._lock:
             await asyncio.to_thread(self.engine.stop)
-            await asyncio.to_thread(self.awake.release)
+            await self._set_awake(False)
             if self.mode == VIEWER:
                 await self._set_mode(IDLE)
         return {"success": True}
