@@ -1,11 +1,11 @@
 //! HTTP server — serves WHEP signaling, viewer page, and stats endpoint.
 
 use axum::{
-    Router,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Json},
     routing::{get, post},
+    Router,
 };
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
@@ -32,7 +32,10 @@ async fn whep_handler(
 
     if !ct.contains("application/sdp") {
         state.stats.whep_errors.inc();
-        return (StatusCode::BAD_REQUEST, "Content-Type must be application/sdp".to_string());
+        return (
+            StatusCode::BAD_REQUEST,
+            "Content-Type must be application/sdp".to_string(),
+        );
     }
 
     match state.relay.handle_whep_offer(body).await {
@@ -40,7 +43,10 @@ async fn whep_handler(
         Err(e) => {
             state.stats.whep_errors.inc();
             tracing::error!("WHEP error: {e}");
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("WHEP error: {e}"))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("WHEP error: {e}"),
+            )
         }
     }
 }
@@ -62,11 +68,20 @@ async fn health_handler() -> &'static str {
 }
 
 /// Run the HTTP server.
-pub async fn run(port: u16, relay: Relay, stats: Arc<PipelineStats>, viewer_path: &str) -> anyhow::Result<()> {
+pub async fn run(
+    port: u16,
+    relay: Relay,
+    stats: Arc<PipelineStats>,
+    viewer_path: &str,
+) -> anyhow::Result<()> {
     let viewer_html = std::fs::read_to_string(viewer_path)
         .unwrap_or_else(|_| include_str!("../../../assets/viewer-webrtc.html").to_string());
 
-    let state = Arc::new(AppState { relay, stats, viewer_html });
+    let state = Arc::new(AppState {
+        relay,
+        stats,
+        viewer_html,
+    });
 
     let app = Router::new()
         .route("/", get(viewer_handler))

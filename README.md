@@ -194,7 +194,7 @@ decky-prysm/
 │   ├── package.sh              # The only place that knows the zip layout
 │   └── fetch-mediamtx.sh       # MediaMTX download with a pinned checksum
 ├── research/                   # Experiments; partydeck_probe.sh for issue #1
-├── future/prysm-engine/        # Rust streaming engine (shelved, see roadmap)
+├── backend/                    # Rust: engine/ (WebRTC engine, see docs/specs), Cargo workspace
 ├── install.sh                  # One-line installer (downloads the latest release)
 ├── Makefile                    # check / build / dist / deploy
 └── LICENSE                     # GPL-3.0-or-later

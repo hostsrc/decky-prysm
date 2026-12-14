@@ -5,7 +5,7 @@ status: approved
 tracker: [R6, R7, R8, R9, R10, R11]
 updated: 2026-12-14
 approved_by: "Scai, 2026-12-14, T3 session: 'Approve both, commit docs; follow both specs until Implemented'"
-inputs: [rust-engine-parity.md, ../../research/partydeck_probe.sh, ../../future/prysm-engine/EXPERIMENT.md]
+inputs: [rust-engine-parity.md, ../../research/partydeck_probe.sh, ../../backend/engine/EXPERIMENT.md]
 ---
 
 # Native PipeWire capture in Rust (per-player PartyDeck streams)

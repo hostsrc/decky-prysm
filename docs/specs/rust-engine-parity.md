@@ -5,7 +5,7 @@ status: approved
 tracker: [R1, R2, R3, R4, R5]
 updated: 2026-12-14
 approved_by: "Scai, 2026-12-14, T3 session: 'Approve both, commit docs; follow both specs until Implemented'"
-inputs: [../../future/prysm-engine/EXPERIMENT.md, native-pipewire-capture.md]
+inputs: [../../backend/engine/EXPERIMENT.md, native-pipewire-capture.md]
 ---
 
 # Rust engine replaces MediaMTX and the WebRTC viewer server
