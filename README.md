@@ -53,7 +53,7 @@ Steam Deck / Steam Machine (Game Mode)
   - **MPEG-TS** - stable, ~500ms latency, works everywhere
   - **WebRTC** - lower latency ~200ms via MediaMTX, with a multi-stream viewer: pick a stream or show them all in a grid, switch live, bookmark one (`#p2`). Per-player streams for PartyDeck split-screen ([#1](https://github.com/hostsrc/decky-prysm/issues/1)) will appear there once capture for them lands
 - **VAAPI hardware encoding** - H.264 on AMD GPU, near-zero CPU usage
-- **Quality presets** - 480p30, 720p30, 720p60, 1080p30, 1080p60, 1440p60 and Native 60fps. The stream keeps the screen's aspect ratio (16:10 on the Deck, 16:9 on a TV) and is never upscaled, so 1080p on an 800p Deck streams at 800p
+- **Quality presets** - 480p30, 720p30/60/90/120, 1080p30/60/90/120, 1440p60 and Native 60fps. The stream keeps the screen's aspect ratio (16:10 on the Deck, 16:9 on a TV) and is never upscaled, so 1080p on an 800p Deck streams at 800p. 90 and 120 fps only add frames on a screen that refreshes that fast: the Steam Deck OLED runs at up to 90 Hz, the LCD Deck at 60 Hz
 - **Live stats** - viewers, bytes sent, encoder status in QAM
 - **Auto-restart** - recovers from capture failures
 - **No Desktop Mode required** - works entirely in Game Mode
@@ -209,7 +209,7 @@ decky-prysm/
 - [x] Multi-stream WebRTC viewer (single, grid, live switching)
 - [ ] Per-player streams for PartyDeck split-screen (#1)
 - [x] VAAPI hardware H.264 encoding
-- [x] Quality presets (480p → 1440p60, native)
+- [x] Quality presets (480p → 1440p60, native, up to 120 fps)
 - [ ] HDR output (Steam Machine on an HDR TV): tone-map to SDR before encoding
 - [ ] Choose the display when two are connected
 - [x] Live stats in QAM

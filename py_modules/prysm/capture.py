@@ -35,4 +35,9 @@ def capture_encode_args(quality: str, card: str, render: str) -> list[str]:
         "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k",
         "-bufsize", f"{kbps // 2}k",
         "-g", str(fps), "-bf", "0",
+        # Send each captured frame once, with its capture time. With the RTP,
+        # RTSP and MPEG-TS muxers FFmpeg otherwise pads to a constant rate; at
+        # 90 fps on a Steam Deck that ran away (111854 duplicates in 8 s of
+        # input, 0.002x real time). At 30/60 fps it changes nothing.
+        "-fps_mode", "passthrough",
     ]
