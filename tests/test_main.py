@@ -104,6 +104,26 @@ def test_failed_recovery_returns_to_idle_and_tells_the_qam(decky):
                                   ("stream_error", "Streaming stopped: FFmpeg exited (1)")]
 
 
+def test_monitor_survives_a_bug_in_one_check(decky, monkeypatch):
+    async def scenario():
+        plugin = make_plugin()
+        calls = 0
+
+        async def flaky_watch():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("bug")
+            plugin._monitoring = False
+        monkeypatch.setattr(main, "MONITOR_INTERVAL_S", 0)
+        monkeypatch.setattr(plugin, "_setup", lambda: None)
+        monkeypatch.setattr(plugin, "_watch_stream", flaky_watch)
+        plugin._monitoring = True
+        await plugin._main()
+        return calls
+    assert run(scenario()) == 2
+
+
 def test_stop_returns_to_idle(decky):
     async def scenario():
         plugin = make_plugin()
