@@ -9,17 +9,28 @@ import {
   discordLaunch,
   discordGoLive,
   discordStopLive,
+  setSetting,
+  type PrysmSettings,
   type PrysmStatus,
 } from "../lib/backend";
 
+/**
+ * Discord "Go Live" controls: launch Discord or Vesktop, then toggle Go Live
+ * with Discord's shortcut. Backend: py_modules/prysm/discord.py.
+ */
 interface DiscordPanelProps {
   status: PrysmStatus;
+  settings: PrysmSettings;
   onRefresh: () => void;
+  onSettingsRefresh: () => void;
 }
 
-const DISCORD_BLUE = "#5865F2";
+const CLIENT_OPTIONS = [
+  { data: "vesktop", label: "Vesktop (recommended)" },
+  { data: "discord", label: "Discord (official)" },
+];
 
-export function DiscordPanel({ status, onRefresh }: DiscordPanelProps) {
+export function DiscordPanel({ status, settings, onRefresh, onSettingsRefresh }: DiscordPanelProps) {
   const [busy, setBusy] = useState(false);
   const isLive = status.mode === "discord";
 
@@ -86,6 +97,21 @@ export function DiscordPanel({ status, onRefresh }: DiscordPanelProps) {
           </span>
         </div>
       </PanelSectionRow>
+
+      {/* Which client to launch */}
+      {!status.discord_running && (
+        <PanelSectionRow>
+          <DropdownItem
+            label="Discord Client"
+            rgOptions={CLIENT_OPTIONS}
+            selectedOption={settings.preferred_client}
+            onChange={async (opt: { data: string; label: string }) => {
+              await setSetting("preferred_client", opt.data);
+              onSettingsRefresh();
+            }}
+          />
+        </PanelSectionRow>
+      )}
 
       {/* Launch button */}
       {!status.discord_running && (
