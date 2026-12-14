@@ -11,6 +11,12 @@
   <a href="https://github.com/hostsrc/decky-prysm/releases"><img src="https://img.shields.io/github/v/release/hostsrc/decky-prysm?style=flat-square" alt="Release"></a>
   <a href="https://github.com/hostsrc/decky-prysm/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0"></a>
   <a href="https://github.com/hostsrc/decky-prysm/actions"><img src="https://img.shields.io/github/actions/workflow/status/hostsrc/decky-prysm/build.yml?style=flat-square&label=build" alt="Build"></a>
+  <a href="https://hostsrc.com/discord"><img src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord"></a>
+</p>
+
+<p align="center">
+  Questions or ideas? Join us on <a href="https://hostsrc.com/discord">Discord</a>, or open an <a href="https://github.com/hostsrc/decky-prysm/issues">issue</a>.
+  In Game Mode, the <strong>Help</strong> section under Prysm in the QAM opens the <a href="docs/STREAMING.md">streaming guide</a>, GitHub issues and Discord.
 </p>
 
 ## Showcase
