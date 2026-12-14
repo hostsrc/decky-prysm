@@ -83,11 +83,19 @@ async function connect(name) {
     await iceGathered(pc);
     const res = await fetch(`/whep/${name}`, {method: "POST", headers: {"Content-Type": "application/sdp"}, body: pc.localDescription.sdp});
     if (res.status !== 201) throw new Error(`WHEP ${res.status}`);
-    c.session = res.headers.get("Location");
+    const session = res.headers.get("Location");
+    if (conns.get(name) !== c || c.pc !== pc) {
+      // The tile was closed (or retried) while this offer was in flight.
+      if (session) fetch(session, {method: "DELETE"}).catch(() => {});
+      pc.close();
+      return;
+    }
+    c.session = session;
     await pc.setRemoteDescription({type: "answer", sdp: await res.text()});
   } catch (err) {
+    if (conns.get(name) !== c || c.pc !== pc) return;
     setStatus(c, false, "waiting");
-    if (conns.get(name) === c) scheduleRetry(name);
+    scheduleRetry(name);
   }
 }
 
