@@ -3,11 +3,13 @@
 import http.client
 import json
 import queue
+import re
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from conftest import ROOT
 
 import stream_server
 from prysm import config
@@ -174,6 +176,28 @@ def test_bind_does_not_wait_for_a_host_name_lookup(free_port, monkeypatch):
         assert server.server_port == free_port
     finally:
         server.server_close()
+
+
+def test_mpegts_player_script_is_served_locally(free_port):
+    # The viewer used to load mpegts.js from a CDN, so it never played on a
+    # network without internet access.
+    server = serve(stream_server.PrysmServer(free_port, "mpegts", stream_server.Broadcaster("720p60", "c", "r")))
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", free_port, timeout=5)
+        conn.request("GET", "/mpegts.js")
+        resp = conn.getresponse()
+        body = resp.read()
+        assert resp.status == 200 and resp.getheader("Content-Type").startswith("application/javascript")
+        assert b'"1.8.0"' in body and len(body) > 200_000
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_viewer_pages_load_no_scripts_from_the_internet():
+    for page in ("mpegts_viewer.html", "viewer.html"):
+        html = (ROOT / "server" / page).read_text()
+        assert not re.search(r'<script[^>]+src="https?://', html), page
 
 
 def engine_wait(check):

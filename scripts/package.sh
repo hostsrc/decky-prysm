@@ -28,6 +28,8 @@ cp "$ROOT"/{plugin.json,package.json,main.py,LICENSE,README.md} "$P/"   # Decky 
 cp "$ROOT/dist/index.js" "$P/dist/"                                    # QAM panel
 cp -R "$ROOT/py_modules/prysm" "$P/py_modules/"                        # backend logic
 cp "$ROOT"/server/{stream_server.py,viewer.html,mpegts_viewer.html} "$P/server/"
+mkdir -p "$P/server/vendor"
+cp "$ROOT"/server/vendor/{mpegts.js,mpegts.js.LICENSE} "$P/server/vendor/"
 cp "$ROOT/bin/mediamtx.yml" "$P/bin/"
 find "$P" -name __pycache__ -prune -exec rm -rf {} +
 

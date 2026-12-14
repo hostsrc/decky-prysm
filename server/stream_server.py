@@ -41,6 +41,8 @@ from prysm.capture import capture_encode_args  # noqa: E402
 
 MPEGTS_VIEWER_FILE = os.path.join(HERE, "mpegts_viewer.html")
 WEBRTC_VIEWER_FILE = os.path.join(HERE, "viewer.html")
+# Bundled so the MPEG-TS viewer also plays on a network without internet access.
+MPEGTS_JS_FILE = os.path.join(HERE, "vendor", "mpegts.js")
 FFMPEG_LOG = config.log_path("ffmpeg.log")
 
 TS_CHUNK = 188 * 32           # 32 MPEG-TS packets per read
@@ -191,7 +193,8 @@ class Handler(BaseHTTPRequestHandler):
         routes = {
             "webrtc": {"/": self.serve_webrtc_viewer, "/index.html": self.serve_webrtc_viewer,
                        "/api/streams": self.serve_streams},
-            "mpegts": {"/stream": self.serve_stream, "/stats": self.serve_stats},
+            "mpegts": {"/stream": self.serve_stream, "/stats": self.serve_stats,
+                       "/mpegts.js": self.serve_player_script},
         }[self.server.mode]
         handler = routes.get(self.path)
         if handler:
@@ -278,13 +281,16 @@ class Handler(BaseHTTPRequestHandler):
 
     # Helpers
 
-    def serve_file(self, path: str):
+    def serve_player_script(self):
+        self.serve_file(MPEGTS_JS_FILE, "application/javascript; charset=utf-8", "max-age=86400")
+
+    def serve_file(self, path: str, content_type: str = "text/html; charset=utf-8", cache: str = "no-cache"):
         try:
             with open(path, "rb") as f:
                 body = f.read()
         except OSError:
             return self.send_json(500, {"error": f"{os.path.basename(path)} missing"})
-        self.send_bytes(200, body, "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
+        self.send_bytes(200, body, content_type, {"Cache-Control": cache})
 
     def send_json(self, status: int, obj: dict, extra_headers: dict | None = None):
         self.send_bytes(status, json.dumps(obj).encode(), "application/json", extra_headers)
