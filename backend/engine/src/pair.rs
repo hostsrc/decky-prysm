@@ -168,11 +168,26 @@ pub fn ffmpeg_args(cfg: &PairConfig, header: &Header, port: u16) -> Vec<String> 
         ],
     };
     args.extend(encode.iter().map(|s| s.to_string()));
+    // Same rate control as the screen (py_modules/prysm/capture.py): variable
+    // bitrate peaking at 1.5x with a 1 s buffer, quality 2, keyframes every
+    // 2 s. On gameplay this lifted the worst frames far more than bitrate did.
+    if cfg.encoder == Encoder::Vaapi {
+        args.extend([
+            "-rc_mode".into(),
+            "VBR".into(),
+            "-maxrate".into(),
+            format!("{}k", cfg.kbps * 3 / 2),
+            "-bufsize".into(),
+            format!("{}k", cfg.kbps),
+            "-quality".into(),
+            "2".into(),
+        ]);
+    }
     args.extend([
         "-b:v".into(),
         format!("{}k", cfg.kbps),
         "-g".into(),
-        cfg.fps.to_string(),
+        (cfg.fps * 2).to_string(),
         "-bf".into(),
         "0".into(),
         "-bsf:v".into(),
@@ -446,7 +461,8 @@ mod tests {
             "-hide_banner -loglevel warning \
              -f rawvideo -pix_fmt nv12 -s 960x600 -r 30 -i pipe:0 \
              -vaapi_device /dev/dri/renderD129 -vf format=nv12,hwupload -c:v h264_vaapi \
-             -b:v 3000k -g 30 -bf 0 -bsf:v dump_extra=freq=keyframe \
+             -rc_mode VBR -maxrate 4500k -bufsize 3000k -quality 2 \
+             -b:v 3000k -g 60 -bf 0 -bsf:v dump_extra=freq=keyframe \
              -f rtp rtp://127.0.0.1:5008?pkt_size=1200"
         );
     }
@@ -467,7 +483,7 @@ mod tests {
             "-hide_banner -loglevel warning \
              -f rawvideo -pix_fmt bgr0 -s 1280x800 -r 60 -i pipe:0 \
              -c:v libx264 -profile:v high -preset ultrafast -tune zerolatency -pix_fmt yuv420p \
-             -b:v 2500k -g 60 -bf 0 -bsf:v dump_extra=freq=keyframe \
+             -b:v 2500k -g 120 -bf 0 -bsf:v dump_extra=freq=keyframe \
              -f rtp rtp://127.0.0.1:5006?pkt_size=1200"
         );
     }

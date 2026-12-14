@@ -42,20 +42,25 @@ LOG_DIR = "/tmp/prysm"
 # (Steam Deck OLED: 90 Hz; a Steam Machine on a 120 Hz TV); on a 60 Hz
 # screen they repeat frames. The Deck's encoder kept up with 120 fps at
 # 1280x800 (2026-12-14).
+#
+# Bitrates are averages; capture.rate_control_args lets peaks reach 1.5x.
+# Measured with VMAF on gameplay (CS2 firefight, ETS2 city drive) on the
+# Deck's encoder, 720p60: 8 Mbit/s → worst 5% of CS2 frames 86, 12 → 91,
+# 16 → 93 (93+ looks clean). Easy scenes use less than the average.
 PRESETS = {
-    "480p30":   (480, 30, 2500),
-    "720p30":   (720, 30, 5000),
-    "720p60":   (720, 60, 8000),
-    "720p90":   (720, 90, 11000),
-    "720p120":  (720, 120, 14000),
-    "1080p30":  (1080, 30, 8000),
-    "1080p60":  (1080, 60, 12000),
-    "1080p90":  (1080, 90, 16000),
-    "1080p120": (1080, 120, 20000),
-    "1440p60":  (1440, 60, 20000),
-    "native60": (None, 60, 30000),
+    "480p30":   (480, 30, 3000),
+    "720p30":   (720, 30, 7000),
+    "720p60":   (720, 60, 12000),
+    "720p90":   (720, 90, 16000),
+    "720p120":  (720, 120, 20000),
+    "1080p30":  (1080, 30, 12000),
+    "1080p60":  (1080, 60, 20000),
+    "1080p90":  (1080, 90, 28000),
+    "1080p120": (1080, 120, 35000),
+    "1440p60":  (1440, 60, 32000),
+    "native60": (None, 60, 40000),
 }
-DEFAULT_QUALITY = "720p30"
+DEFAULT_QUALITY = "720p60"
 
 STREAM_METHODS = ("mpegts", "webrtc")
 

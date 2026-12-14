@@ -65,7 +65,7 @@ struct Args {
     player_fps: u32,
 
     /// Bitrate of each player stream, in kbit/s
-    #[arg(long, default_value_t = 3000, value_parser = clap::value_parser!(u32).range(100..=50000))]
+    #[arg(long, default_value_t = 6000, value_parser = clap::value_parser!(u32).range(100..=50000))]
     player_kbps: u32,
 
     /// VA-API render node for the player encoders
