@@ -172,14 +172,17 @@ function render() {
   const want = wanted();
   for (const name of [...conns.keys()]) if (!want.includes(name)) drop(name);
   stage.querySelector(".empty")?.remove();
-  for (const name of want) {
+  want.forEach((name, i) => {
     const c = conns.get(name) || makeTile(name);
-    stage.appendChild(c.tile);   // keeps order: Screen, Player 1, Player 2…
-  }
+    // Move a tile only when it is out of place (order: Screen, Player 1, …).
+    // Re-inserting a playing <video> on every poll made phones flicker.
+    if (stage.children[i] !== c.tile) stage.insertBefore(c.tile, stage.children[i] || null);
+  });
   if (!want.length) {
     stage.insertAdjacentHTML("beforeend", '<div class="empty">No streams are live yet.<br>Start streaming from the Prysm panel on the device.</div>');
   }
-  stage.className = "n" + Math.max(1, want.length);
+  const layout = "n" + Math.max(1, want.length);
+  if (stage.className !== layout) stage.className = layout;
   renderTabs();
 }
 
