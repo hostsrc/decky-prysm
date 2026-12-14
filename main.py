@@ -79,6 +79,7 @@ class Plugin:
         return {
             "mode": self.mode,
             "viewer_url": self.engine.viewer_url(),
+            "viewer_urls": await asyncio.to_thread(self.engine.viewer_addresses),
             "discord_running": await asyncio.to_thread(DiscordApp.is_running),
             "discord_ipc": self.discord_ipc.connected,
         }

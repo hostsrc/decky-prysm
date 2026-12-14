@@ -128,13 +128,19 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
       </PanelSectionRow>
 
       {/* Live stats when streaming */}
-      {isLive && status.viewer_url && (
-        <PanelSectionRow>
-          <Field label="URL">
-            {status.viewer_url}
-          </Field>
-        </PanelSectionRow>
-      )}
+      {isLive &&
+        (status.viewer_urls?.length
+          ? status.viewer_urls
+          : status.viewer_url
+            ? [{ label: "URL", url: status.viewer_url, name_url: "" }]
+            : []
+        ).map((address) => (
+          <PanelSectionRow key={address.url}>
+            <Field label={address.label} description={address.name_url || undefined}>
+              {address.url}
+            </Field>
+          </PanelSectionRow>
+        ))}
 
       {isLive && stats && (
         <>

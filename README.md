@@ -84,6 +84,12 @@ With WebRTC, **Engine** picks what serves it: MediaMTX (default) or the Rust eng
 
 In the WebRTC viewer, keys `0` (screen), `1`-`8` (players), `g` (all), `f` (fullscreen) and `m` (mute) switch views.
 
+### Watching from outside your home (Tailscale, NetBird)
+
+Prysm has no password, so never forward its ports on your router. To watch from elsewhere, join the device to your [Tailscale](https://tailscale.com) or [NetBird](https://netbird.io) network. Both streaming methods and both WebRTC engines listen on every network interface, and the WebRTC engines offer the VPN address to the browser. While streaming, the QAM lists one URL per network: **Local network**, **Tailscale** (`tailscale0`) and **NetBird** (`wt0`), with the MagicDNS or NetBird name underneath when the `tailscale` or `netbird` command is installed.
+
+Over a VPN your home upload speed is the limit; pick a lower quality preset if the picture stutters.
+
 ## Requirements
 
 - **Steam Deck** or **Steam Machine** running SteamOS, or another Game Mode (gamescope-session) system such as **Bazzite**

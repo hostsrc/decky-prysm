@@ -27,7 +27,7 @@ import time
 import urllib.request
 from typing import Callable
 
-from . import config
+from . import config, network
 from .capture import capture_encode_args
 from .devices import detect_drm_devices
 
@@ -412,3 +412,9 @@ class StreamEngine:
 
     def viewer_url(self) -> str:
         return f"http://{config.local_ip()}:{config.VIEWER_PORT}/" if self._pipeline else ""
+
+    def viewer_addresses(self) -> list[dict[str, str]]:
+        """Local network URL first, then one per Tailscale/NetBird address; [] when idle."""
+        if not self._pipeline:
+            return []
+        return network.viewer_addresses(config.VIEWER_PORT, config.local_ip())
