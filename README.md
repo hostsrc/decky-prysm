@@ -115,7 +115,6 @@ PRYSM
 │ Status: Ready               │
 │ Method: MPEG-TS (~500ms)  ▾ │
 │ Quality: 720p 30fps       ▾ │
-│ Audio: [on]                 │
 └─────────────────────────────┘
 
 When streaming:
@@ -144,48 +143,60 @@ Tested on Steam Deck with Hades over WiFi and Ethernet:
 ## Development
 
 ```bash
-# Clone
 git clone https://github.com/hostsrc/decky-prysm.git
 cd decky-prysm
-
-# Install deps
 pnpm install
 
-# Build
-make build
-
-# Deploy to Steam Deck
-make deploy DECK_IP=192.168.88.197
-
-# Create distribution zip
-make dist
+make check                      # TypeScript typecheck + Python tests (needs pytest)
+make build                      # frontend → dist/index.js
+make dist                       # installable zip (downloads and checks MediaMTX)
+make deploy DECK_IP=<device-ip> # build the zip and install it on a device over SSH
 ```
+
+The Python tests run without a device: `uv run --with pytest pytest`, or
+`pip install pytest && python3 -m pytest`. CI runs them with Python 3.11,
+Decky Loader's version.
+
+### How it fits together
+
+- `main.py` is what Decky Loader loads. It only wires the QAM to the backend:
+  each `async def` is a callable from `src/lib/backend.ts`.
+- `py_modules/prysm/` holds the logic (Decky puts `py_modules/` on the import
+  path). Start with `engine.py`: one pipeline class per streaming method.
+- `server/stream_server.py` is the HTTP server viewers connect to on :7770,
+  started as its own process by the engine.
 
 ### Project Structure
 ```
 decky-prysm/
-├── src/                        # Decky frontend (TypeScript/React)
+├── main.py                     # Decky entry point: QAM callables + stream monitor
+├── py_modules/prysm/           # Backend logic, imported by main.py
+│   ├── config.py               # Ports, stream names, quality presets, paths
+│   ├── engine.py               # Start/watch/stop: MpegtsPipeline, WebRtcPipeline
+│   ├── capture.py              # FFmpeg kmsgrab → VAAPI H.264 arguments
+│   ├── devices.py              # Which GPU to capture from
+│   ├── settings.py             # Saved choices, validated
+│   └── discord.py              # Discord / Vesktop Go Live helper
+├── server/
+│   ├── stream_server.py        # :7770 - MPEG-TS server, or (--mode webrtc) viewer + WHEP relay
+│   ├── mpegts_viewer.html      # MPEG-TS player page (mpegts.js)
+│   └── viewer.html             # WebRTC multi-stream viewer
+├── src/                        # QAM panel (TypeScript/React)
 │   ├── index.tsx               # Plugin root
 │   ├── components/
-│   │   └── ViewerPanel.tsx     # Main streaming panel
-│   ├── hooks/
-│   │   └── usePrysmStatus.ts   # Status polling
+│   │   ├── ViewerPanel.tsx     # Streaming panel
+│   │   └── DiscordPanel.tsx    # Discord Go Live panel
+│   ├── hooks/usePrysmStatus.ts # Status polling + backend events
 │   └── lib/backend.ts          # Typed backend callables
-├── main.py                     # Decky Python backend
-├── server/
-│   ├── stream_server.py        # MPEG-TS server; --mode webrtc serves viewer.html + WHEP relay
-│   └── viewer.html             # WebRTC multi-stream viewer
-├── research/
-│   └── partydeck_probe.sh      # Run on a device during a PartyDeck session (issue #1)
-├── bin/
-│   ├── mediamtx.yml            # MediaMTX WebRTC config
-│   └── mediamtx                # MediaMTX binary (WebRTC mode, added by CI)
-├── future/prysm-engine/        # Rust streaming engine (not used yet)
-├── dist/index.js               # Built frontend bundle
-├── plugin.json                 # Decky plugin metadata
-├── package.json
-├── Makefile                    # build/dist/deploy commands
-├── install.sh                  # One-liner installer
+├── tests/                      # pytest suite (no device needed)
+├── bin/mediamtx.yml            # MediaMTX config (WebRTC method; binary added at packaging)
+├── scripts/
+│   ├── package.sh              # The only place that knows the zip layout
+│   └── fetch-mediamtx.sh       # MediaMTX download with a pinned checksum
+├── research/                   # Experiments; partydeck_probe.sh for issue #1
+├── future/prysm-engine/        # Rust streaming engine (shelved, see roadmap)
+├── install.sh                  # One-line installer (downloads the latest release)
+├── Makefile                    # check / build / dist / deploy
 └── LICENSE                     # GPL-3.0-or-later
 ```
 
