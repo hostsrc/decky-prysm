@@ -4,7 +4,7 @@
 #
 # Usage:
 #   curl -sL https://raw.githubusercontent.com/hostsrc/decky-prysm/main/install.sh | bash
-#   PRYSM_ZIP=./Prysm-v0.3.0.zip ./install.sh    # install a zip you already have
+#   PRYSM_ZIP=./Prysm-v0.3.1.zip ./install.sh    # install a zip you already have
 #
 # It downloads the latest release zip from GitHub (the repo itself has no
 # built frontend), unpacks it into ~/homebrew/plugins/Prysm and restarts Decky.

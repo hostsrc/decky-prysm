@@ -1,6 +1,6 @@
 {
   "name": "decky-prysm",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Stream your SteamOS screen (Steam Deck, Steam Machine) to any browser. MPEG-TS or WebRTC with VAAPI hardware encoding.",
   "type": "module",
   "scripts": {
