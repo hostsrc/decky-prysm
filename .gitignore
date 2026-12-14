@@ -37,3 +37,6 @@ target/
 
 # Agent worktrees (local only)
 .claude/worktrees/
+
+# Rust
+backend/target/
