@@ -39,8 +39,8 @@ Status: ✅ done · 🔄 an agent is working on it · ⏳ next · 🙋 needs the
 | R4 | Deck test of both engines, phone and laptop over Wi-Fi | [rust-engine-parity §7](specs/rust-engine-parity.md) | 🙋 |
 | R5 | Rust becomes the default; MediaMTX removed (after R4) | [rust-engine-parity §7](specs/rust-engine-parity.md) | ⏳ |
 | R6 | Run `research/partydeck_probe.sh --long` in Game Mode with 2 PartyDeck players; gate for R7–R11 | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | 🙋 |
-| R7 | `prysm-pwcapture list`: find gamescope nodes as root; CI with a headless PipeWire | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ⏳ |
-| R8 | Helper capture: NV12 negotiation, frame pacing, raw output | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ⏳ |
+| R7 | `prysm-pwcapture list`: find gamescope nodes as root; CI with a headless PipeWire | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ✅ built ahead of R6 (owner: build to the end); Ubuntu 24.04, needs GLIBC_2.34 + libpipewire-0.3; finds a test source in CI. Gamescope nodes unverified until R6 |
+| R8 | Helper capture: NV12 negotiation, frame pacing, raw output | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ✅ 24 unit tests; 30 fps source → 58/60 frames in 2 s, static source → 30.0 fps by repeats. Known: judder when source and output rates match (clock drift) |
 | R9 | Engine runs helper + FFmpeg per player as `p1`–`p8`; CI e2e with two sources | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ⏳ |
 | R10 | Python and QAM "Per-player streams" toggle; helper in the zip | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ⏳ |
 | R11 | Deck test with PartyDeck, 2 and 4 players | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | 🙋 |
