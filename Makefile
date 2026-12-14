@@ -11,10 +11,10 @@ build:
 
 dist: build
 	rm -rf $(DIST_DIR)
-	mkdir -p $(DIST_DIR)/Prysm/{dist,backend,bin,defaults}
+	mkdir -p $(DIST_DIR)/Prysm/{dist,server,bin,defaults}
 	cp plugin.json package.json main.py LICENSE README.md $(DIST_DIR)/Prysm/
 	cp dist/index.js $(DIST_DIR)/Prysm/dist/
-	cp server/stream_server.py $(DIST_DIR)/Prysm/backend/
+	cp server/stream_server.py $(DIST_DIR)/Prysm/server/
 	cp bin/mediamtx.yml $(DIST_DIR)/Prysm/bin/
 	cp defaults/settings.json $(DIST_DIR)/Prysm/defaults/
 	@if [ -f /tmp/mediamtx ]; then \
@@ -29,7 +29,8 @@ dist: build
 deploy: build
 	scp dist/index.js main.py deck@$(DECK_IP):/tmp/
 	scp server/stream_server.py deck@$(DECK_IP):/tmp/stream_server.py
-	ssh deck@$(DECK_IP) "sudo cp /tmp/index.js $(PLUGIN_DIR)/dist/index.js && \
+	ssh deck@$(DECK_IP) "sudo mkdir -p $(PLUGIN_DIR)/server && \
+		sudo cp /tmp/index.js $(PLUGIN_DIR)/dist/index.js && \
 		sudo cp /tmp/main.py $(PLUGIN_DIR)/main.py && \
 		sudo cp /tmp/stream_server.py $(PLUGIN_DIR)/server/stream_server.py && \
 		sudo systemctl restart plugin_loader && \
