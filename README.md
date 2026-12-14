@@ -34,7 +34,7 @@ Steam Deck / Steam Machine (Game Mode)
 │              MPEG-TS HTTP      MediaMTX RTSP           │
 │              (stream_server)   (WebRTC relay)          │
 │                    │                │                  │
-│                 :7770            :8889                  │
+│                 :7770     :7770 viewer + WHEP relay    │
 │                                                        │
 │  Decky QAM: [Start Streaming] Quality Method           │
 └────────────────────┬───────────────┬───────────────────┘
@@ -42,7 +42,7 @@ Steam Deck / Steam Machine (Game Mode)
               ┌──────▼──────┐ ┌──────▼──────┐
               │ mpegts.js   │ │ WebRTC      │
               │ ~500ms      │ │ ~200ms      │
-              │ Any browser │ │ Any browser │
+              │ Any browser │ │ multi-view  │
               └─────────────┘ └─────────────┘
 ```
 
@@ -51,7 +51,7 @@ Steam Deck / Steam Machine (Game Mode)
 - **One-tap streaming** from the QAM (Quick Access Menu)
 - **Two streaming methods:**
   - **MPEG-TS** - stable, ~500ms latency, works everywhere
-  - **WebRTC** - lower latency ~200ms via MediaMTX
+  - **WebRTC** - lower latency ~200ms via MediaMTX, with a multi-stream viewer: pick a stream or show them all in a grid, switch live, bookmark one (`#p2`). Per-player streams for PartyDeck split-screen ([#1](https://github.com/hostsrc/decky-prysm/issues/1)) will appear there once capture for them lands
 - **VAAPI hardware encoding** - H.264 on AMD GPU, near-zero CPU usage
 - **Quality presets** - 480p30, 720p30, 720p60, 1080p30, 1080p60, 1440p60 and Native 60fps. The stream keeps the screen's aspect ratio (16:10 on the Deck, 16:9 on a TV) and is never upscaled, so 1080p on an 800p Deck streams at 800p
 - **Live stats** - viewers, bytes sent, encoder status in QAM
@@ -78,7 +78,9 @@ Download `Prysm-v0.2.1.zip` from [Releases](https://github.com/hostsrc/decky-pry
 3. Find **Prysm** in the plugin list
 4. Choose **Method** (MPEG-TS or WebRTC) and **Quality**
 5. Tap **Start Streaming**
-6. Open the URL on any device on the same network
+6. Open the URL on any device on the same network (both methods use port 7770)
+
+In the WebRTC viewer, keys `0` (screen), `1`-`8` (players), `g` (all), `f` (fullscreen) and `m` (mute) switch views.
 
 ## Requirements
 
@@ -102,7 +104,7 @@ If it picks the wrong one, set `PRYSM_DRM_CARD` and `PRYSM_RENDER_NODE` (for exa
 ### Troubleshooting
 
 If streaming does not start, the error is shown in a toast and the logs are in `/tmp/prysm/`:
-`server.log` and `ffmpeg.log` (MPEG-TS), `mediamtx.log` and `ffmpeg_rtsp.log` (WebRTC).
+`server.log` and `ffmpeg.log` (MPEG-TS), `mediamtx.log`, `ffmpeg_rtsp.log` and `viewer.log` (WebRTC).
 
 ## QAM Panel
 
@@ -171,7 +173,10 @@ decky-prysm/
 │   └── lib/backend.ts          # Typed backend callables
 ├── main.py                     # Decky Python backend
 ├── server/
-│   └── stream_server.py        # MPEG-TS HTTP server
+│   ├── stream_server.py        # MPEG-TS server; --mode webrtc serves viewer.html + WHEP relay
+│   └── viewer.html             # WebRTC multi-stream viewer
+├── research/
+│   └── partydeck_probe.sh      # Run on a device during a PartyDeck session (issue #1)
 ├── bin/
 │   ├── mediamtx.yml            # MediaMTX WebRTC config
 │   └── mediamtx                # MediaMTX binary (WebRTC mode, added by CI)
@@ -188,6 +193,8 @@ decky-prysm/
 
 - [x] MPEG-TS streaming with mpegts.js viewer
 - [x] WebRTC streaming via MediaMTX
+- [x] Multi-stream WebRTC viewer (single, grid, live switching)
+- [ ] Per-player streams for PartyDeck split-screen (#1)
 - [x] VAAPI hardware H.264 encoding
 - [x] Quality presets (480p → 1440p60, native)
 - [ ] HDR output (Steam Machine on an HDR TV): tone-map to SDR before encoding
