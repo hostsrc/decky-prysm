@@ -34,7 +34,7 @@ same Deck tests. Size M: 4 PRs plus one owner test.
 - Capture without FFmpeg, and per-player capture: [native-pipewire-capture.md](native-pipewire-capture.md).
 - The MPEG-TS method: unchanged; `stream_server.py` keeps serving it.
 - Audio (README roadmap), HDR (#5), display picker (#6).
-- Removing MediaMTX from the zip: only after R4 passes (R5).
+- Removing MediaMTX from the zip. Planned for R5 at first; the owner decided on 2026-12-14 to keep it as a selectable fallback (see the ROADMAP decisions table).
 
 ## 2. What exists today
 
@@ -183,7 +183,7 @@ n/a: no jobs, accounts or audit trail in this plugin.
 | 2 | R2 | Engine: stream registry, `--stream`, the §3.2 API, session map with cleanup and cap, no STUN, UDP mux on 18189, no permissive CORS, serves `server/viewer.html` | `cargo test` for routes, name validation, sessions and cap. Committed e2e (`tests/e2e/rust_engine.sh`): FFmpeg `testsrc2` → engine → headless Chrome over CDP shows `#screen` and `#p1` playing, DELETE frees the session, 0 loss. Runs in CI |
 | 3 | R3 | Python: `webrtc_engine` setting, `WebRtcPipeline` Rust branch, the RTP FFmpeg arguments, QAM dropdown, `package.sh` includes the binary | pytest (fake engine plus real-binary pipeline tests); the packaged Decky-style e2e from #8 with `webrtc_engine=rust` |
 | 4 | R4 🙋 | Owner tests on the Deck: both engines, 720p60 and native60, a phone and a laptop over Wi-Fi, 10 min each, QAM opened to force format changes | Owner reports: plays, recovers, latency by eye, CPU in `top` |
-| 5 | R5 | After R4: default `webrtc_engine = "rust"`, then remove MediaMTX (`bin/mediamtx*`, `scripts/fetch-mediamtx.sh`, the MediaMTX branch) in a separate PR | Same e2e plus pytest; the zip loses the 31 MB binary |
+| 5 | R5 | Default `webrtc_engine = "rust"`; MediaMTX stays as a fallback users can select (owner, 2026-12-14; it was to be removed here) | Same e2e plus pytest; [STREAMING.md](../STREAMING.md) guide |
 
 Merge order: R1 → R2 → R3 → R4 → R5. R2 depends on R1's CI; R3 depends on R2's API.
 

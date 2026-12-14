@@ -343,7 +343,7 @@ class StreamEngine:
         self._pipeline: Pipeline | None = None
         self._quality = config.DEFAULT_QUALITY
         self._method = ""
-        self._webrtc_engine = "mediamtx"
+        self._webrtc_engine = config.DEFAULT_WEBRTC_ENGINE
         self._per_player = False
         self.last_error = ""
 
@@ -351,7 +351,8 @@ class StreamEngine:
     def running(self) -> bool:
         return self._pipeline is not None
 
-    def start(self, quality: str, method: str, webrtc_engine: str = "mediamtx", per_player: bool = False) -> None:
+    def start(self, quality: str, method: str, webrtc_engine: str = config.DEFAULT_WEBRTC_ENGINE,
+              per_player: bool = False) -> None:
         """Start streaming. Raises StartError; nothing is left running when it does."""
         if self._pipeline:
             return

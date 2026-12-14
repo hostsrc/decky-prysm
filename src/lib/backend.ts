@@ -31,7 +31,7 @@ export interface PrysmStatus {
 /** Allowed values are checked by SCHEMA in py_modules/prysm/settings.py. */
 export interface PrysmSettings {
   stream_method: "mpegts" | "webrtc";
-  webrtc_engine: "mediamtx" | "rust";
+  webrtc_engine: "rust" | "mediamtx";
   per_player_streams: boolean;
   viewer_quality: string;
   preferred_client: "vesktop" | "discord";

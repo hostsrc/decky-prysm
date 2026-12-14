@@ -2,6 +2,7 @@
 
 | Where | What |
 |---|---|
+| [STREAMING.md](STREAMING.md) | User guide: WebRTC + Rust (default), MediaMTX (fallback) or MPEG-TS; quality presets; troubleshooting |
 | [ROADMAP.md](ROADMAP.md) | Owner decisions (dated) and the release tracker (`R<n>` rows) |
 | [specs/](specs/) | Feature designs, written before code; status in each file's front matter |
 | [../backend/engine/EXPERIMENT.md](../backend/engine/EXPERIMENT.md) | Why the Rust engine showed a black screen (measured) |

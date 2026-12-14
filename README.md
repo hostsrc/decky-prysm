@@ -51,7 +51,7 @@ Steam Deck / Steam Machine (Game Mode)
 - **One-tap streaming** from the QAM (Quick Access Menu)
 - **Two streaming methods:**
   - **MPEG-TS** - stable, ~500ms latency, works everywhere
-  - **WebRTC** - lower latency ~200ms via MediaMTX, with a multi-stream viewer: pick a stream or show them all in a grid, switch live, bookmark one (`#p2`). Per-player streams for PartyDeck split-screen ([#1](https://github.com/hostsrc/decky-prysm/issues/1)) will appear there once capture for them lands
+  - **WebRTC** - lower latency, served by the Rust engine (default) or MediaMTX (fallback), with a multi-stream viewer: pick a stream or show them all in a grid, switch live, bookmark one (`#p2`). With the Rust engine, each PartyDeck player can get their own stream ([#1](https://github.com/hostsrc/decky-prysm/issues/1)). [docs/STREAMING.md](docs/STREAMING.md) compares the options
 - **VAAPI hardware encoding** - H.264 on AMD GPU, near-zero CPU usage
 - **Quality presets** - 480p30, 720p30/60/90/120, 1080p30/60/90/120, 1440p60 and Native 60fps. The stream keeps the screen's aspect ratio (16:10 on the Deck, 16:9 on a TV) and is never upscaled, so 1080p on an 800p Deck streams at 800p. 90 and 120 fps only add frames on a screen that refreshes that fast: the Steam Deck OLED runs at up to 90 Hz, the LCD Deck at 60 Hz. Every preset uses variable bitrate (peaks up to 1.5x the average) with a keyframe every 2 seconds, tuned with VMAF on gameplay; 720p60 averages 12 Mbit/s and uses less on calm scenes. The default for new installs is 720p60
 - **Live stats** - viewers, bytes sent, encoder status in QAM
@@ -80,7 +80,7 @@ Download `Prysm-v0.2.1.zip` from [Releases](https://github.com/hostsrc/decky-pry
 5. Tap **Start Streaming**
 6. Open the URL on any device on the same network (both methods use port 7770)
 
-With WebRTC, **Engine** picks what serves it: MediaMTX (default) or the Rust engine (experimental, see [docs/specs/rust-engine-parity.md](docs/specs/rust-engine-parity.md)). With the Rust engine, **Per-player streams (PartyDeck)** gives each PartyDeck player their own stream (`#p1`, `#p2`, …; see [docs/specs/native-pipewire-capture.md](docs/specs/native-pipewire-capture.md)). Untested on a Deck so far.
+With WebRTC, **Engine** picks what serves it: **Rust (default)** or **MediaMTX (fallback)**. Which to pick, and what to try when the picture doesn't appear: [docs/STREAMING.md](docs/STREAMING.md). With the Rust engine, **Per-player streams (PartyDeck)** gives each PartyDeck player their own stream (`#p1`, `#p2`, …; see [docs/specs/native-pipewire-capture.md](docs/specs/native-pipewire-capture.md)). Tested on a Deck with stand-in players; real PartyDeck is tracked in [#22](https://github.com/hostsrc/decky-prysm/issues/22).
 
 In the WebRTC viewer, keys `0` (screen), `1`-`8` (players), `g` (all), `f` (fullscreen) and `m` (mute) switch views.
 
@@ -112,7 +112,7 @@ If it picks the wrong one, set `PRYSM_DRM_CARD` and `PRYSM_RENDER_NODE` (for exa
 ### Troubleshooting
 
 If streaming does not start, the error is shown in a toast and the logs are in `/tmp/prysm/`:
-`server.log` and `ffmpeg.log` (MPEG-TS), `mediamtx.log`, `ffmpeg_rtsp.log` and `viewer.log` (WebRTC with MediaMTX), `engine.log` and `ffmpeg_webrtc.log` (WebRTC with the Rust engine), `pwcapture-p<n>.log` and `ffmpeg-p<n>.log` (per-player streams).
+`server.log` and `ffmpeg.log` (MPEG-TS), `mediamtx.log`, `ffmpeg_rtsp.log` and `viewer.log` (WebRTC with MediaMTX), `engine.log` and `ffmpeg_webrtc.log` (WebRTC with the Rust engine), `pwcapture-p1.log`, `ffmpeg-p1.log` and so on (per-player streams). [docs/STREAMING.md](docs/STREAMING.md#troubleshooting) has a troubleshooting table.
 
 ## QAM Panel
 
@@ -211,7 +211,7 @@ decky-prysm/
 ## Roadmap
 
 - [x] MPEG-TS streaming with mpegts.js viewer
-- [x] WebRTC streaming via MediaMTX
+- [x] WebRTC streaming: Rust engine (default), MediaMTX (fallback)
 - [x] Multi-stream WebRTC viewer (single, grid, live switching)
 - [ ] Per-player streams for PartyDeck split-screen (#1)
 - [x] VAAPI hardware H.264 encoding

@@ -26,7 +26,11 @@ RUST_RTP_PORTS = {"screen": 5004}
 RUST_WEBRTC_UDP_PORT = 18189
 RUST_PLAYER_BASE_PORT = 5006  # player n's RTP port: base + 2*(n-1); per-player streams only
 RTP_PACKET_SIZE = 1200  # keeps RTP + SRTP + UDP/IP under a 1500-byte MTU
-WEBRTC_ENGINES = ("mediamtx", "rust")
+WEBRTC_ENGINES = ("rust", "mediamtx")
+# Rust is the default since 2026-12-14 (Deck-tested: 0 lost at 60 and 90 fps,
+# fewest dropped frames). MediaMTX stays selectable as the fallback; see
+# docs/STREAMING.md.
+DEFAULT_WEBRTC_ENGINE = "rust"
 
 # "screen" is the whole display; p1..p8 are per-player views (PartyDeck, #1).
 STREAM_NAME = r"(screen|p[1-8])"
