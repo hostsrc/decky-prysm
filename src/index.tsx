@@ -3,6 +3,7 @@ import { addEventListener, definePlugin, removeEventListener, toaster } from "@d
 import { PanelSection, PanelSectionRow, Field } from "@decky/ui";
 import { FaProjectDiagram } from "react-icons/fa";
 
+import { HelpPanel } from "./components/HelpPanel";
 import { ViewerPanel } from "./components/ViewerPanel";
 import { usePrysmStatus } from "./hooks/usePrysmStatus";
 import { getSettings, type PrysmSettings } from "./lib/backend";
@@ -34,14 +35,17 @@ function PrysmRoot() {
   }
 
   return (
-    <PanelSection title="PRYSM">
-      <ViewerPanel
-        status={status}
-        settings={settings}
-        onRefresh={refresh}
-        onSettingsRefresh={refreshSettings}
-      />
-    </PanelSection>
+    <>
+      <PanelSection title="PRYSM">
+        <ViewerPanel
+          status={status}
+          settings={settings}
+          onRefresh={refresh}
+          onSettingsRefresh={refreshSettings}
+        />
+      </PanelSection>
+      <HelpPanel />
+    </>
   );
 }
 

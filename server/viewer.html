@@ -20,6 +20,9 @@ nav button .n{opacity:.55;font-weight:500;margin-left:6px}
 .tools{display:flex;gap:6px;flex:none}
 .tools button{padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.08);background:transparent;color:#c8c8d8;font:600 .8rem system-ui;cursor:pointer}
 .tools button:hover{background:rgba(255,255,255,.08)}
+.tools a{padding:7px 10px;border-radius:8px;color:#9a9ab0;font:600 .8rem system-ui;text-decoration:none}
+.tools a:hover{color:#e8e8f0;background:rgba(255,255,255,.08)}
+@media (max-width:640px){.tools a{display:none}}
 main{flex:1;display:grid;gap:4px;padding:4px;min-height:0;background:#000}
 main.n1{grid-template-columns:1fr}
 main.n2{grid-template-columns:1fr 1fr}
@@ -44,6 +47,8 @@ main:not(.n1) .tile{cursor:zoom-in}
   <div class="tools">
     <button id="mute" title="Mute / unmute (m)">Unmute</button>
     <button id="fs" title="Fullscreen (f)">Fullscreen</button>
+    <a href="https://github.com/hostsrc/decky-prysm" target="_blank" rel="noopener">GitHub</a>
+    <a href="https://hostsrc.com/discord" target="_blank" rel="noopener">Discord</a>
   </div>
 </header>
 <main id="stage" class="n1"></main>
