@@ -5,9 +5,12 @@
 # `modifier` is i64 there, and spa_meta_first / spa_meta_region_is_valid are missing. The
 # binary only needs GLIBC_2.34 symbols and libpipewire-0.3.so.0 (check.sh prints both).
 #
+# ffmpeg (libx264) and procps are for the engine's per-player test, backend/engine/ci/players.sh.
+#
 # Also used by CI (.github/workflows/build.yml, job "pwcapture"). Usage, from the repo root:
 #   docker build -t prysm-pwcapture-ci backend/pwcapture/ci
 #   docker run --rm -v "$PWD:/src" prysm-pwcapture-ci backend/pwcapture/ci/check.sh
+#   docker run --rm -v "$PWD:/src" -w /src prysm-pwcapture-ci backend/engine/ci/players.sh
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -17,7 +20,7 @@ RUN apt-get update -q \
       libpipewire-0.3-dev pipewire pipewire-bin wireplumber dbus \
       gstreamer1.0-tools gstreamer1.0-pipewire \
       gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-      python3 file \
+      python3 file procps ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
