@@ -59,7 +59,7 @@ Steam Deck / Steam Machine (Game Mode)
   - **MPEG-TS** - stable, ~500ms latency, works everywhere
   - **WebRTC** - lower latency, served by the Rust engine (default) or MediaMTX (fallback), with a multi-stream viewer: pick a stream or show them all in a grid, switch live, bookmark one (`#p2`). With the Rust engine, each PartyDeck player can get their own stream ([#1](https://github.com/hostsrc/decky-prysm/issues/1)). [docs/STREAMING.md](docs/STREAMING.md) compares the options
 - **VAAPI hardware encoding** - H.264 on AMD GPU, near-zero CPU usage
-- **Quality presets** - 480p30, 720p30/60/90/120, 1080p30/60/90/120, 1440p60 and Native 60fps. The stream keeps the screen's aspect ratio (16:10 on the Deck, 16:9 on a TV) and is never upscaled, so 1080p on an 800p Deck streams at 800p. 90 and 120 fps only add frames on a screen that refreshes that fast: the Steam Deck OLED runs at up to 90 Hz, the LCD Deck at 60 Hz. Every preset uses variable bitrate (peaks up to 1.5x the average) with a keyframe every 2 seconds, tuned with VMAF on gameplay; 720p60 averages 12 Mbit/s and uses less on calm scenes. The default for new installs is 720p60
+- **Quality presets** - 480p30, 720p30/60/90/120, 1080p30/60/90/120, 1440p60 and Native 60fps. The stream keeps the screen's aspect ratio (16:10 on the Deck, 16:9 on a TV) and is never upscaled, so 1080p on an 800p Deck streams at 800p. 90 and 120 fps only add frames on a screen that refreshes that fast: the Steam Deck OLED runs at up to 90 Hz, the LCD Deck at 60 Hz. Every preset uses variable bitrate (peaks up to 1.5x the average) with a keyframe every 2 seconds for WebRTC and every second for MPEG-TS, tuned with VMAF on gameplay; 720p60 averages 12 Mbit/s and uses less on calm scenes. The default for new installs is 720p60
 - **Live stats** - viewers, bytes sent, encoder status in QAM
 - **Auto-restart** - recovers from capture failures
 - **No Desktop Mode required** - works entirely in Game Mode
@@ -110,6 +110,25 @@ Over a VPN your home upload speed is the limit; pick a lower quality preset if t
 | SteamOS on Steam Deck | Tested (Deck OLED, Steam beta, Decky v4.0.0-pre2; December 2026) |
 | SteamOS on Steam Machine | Expected to work, not tested yet - reports welcome |
 | Bazzite and other gamescope-session distros | Expected to work, not tested yet - reports welcome |
+
+What v0.3.0 was tested with (December 2026):
+
+| Area | Result |
+|---|---|
+| WebRTC + Rust, WebRTC + MediaMTX, MPEG-TS on a Deck OLED | 60 and 90 fps, 0 packets lost, laptop Chrome over 5 GHz Wi-Fi |
+| Several viewers | 4 viewers at once on the Rust engine: each 59.7 fps, 0 lost; engine at 10% of one core, 23 MB |
+| Opening the QAM while streaming | 5 times in a row: capture kept running, viewers stayed connected |
+| Viewer device without internet | Both viewer pages load nothing from the internet |
+| Per-player streams (PartyDeck) | 2 and 4 stand-in players (nested gamescope); real PartyDeck not yet |
+| Tailscale / NetBird links | Stand-in network interfaces; real VPNs not yet |
+
+### Known limitations
+
+- **No password.** Anyone on the same network (or VPN) can open the viewer. Never forward its ports on your router.
+- **First picture takes up to 2 s** on WebRTC (1 s on MPEG-TS): a new viewer waits for the next keyframe.
+- **Per-player streams run at 30 fps**, and haven't been tested with real PartyDeck yet ([#22](https://github.com/hostsrc/decky-prysm/issues/22)).
+- **HDR output** isn't supported ([#5](https://github.com/hostsrc/decky-prysm/issues/5)), and **only one display** can be streamed ([#6](https://github.com/hostsrc/decky-prysm/issues/6)).
+- **Streaming during a demanding game** shares the GPU with it; the cost hasn't been measured yet.
 
 Prysm finds the GPU that drives the screen by itself (it is not always `/dev/dri/card0`).
 If it picks the wrong one, set `PRYSM_DRM_CARD` and `PRYSM_RENDER_NODE` (for example
