@@ -168,6 +168,7 @@ def fake_engine(monkeypatch, logger):
     FakePipeline.instances, FakePipeline.fail_start = [], None
     monkeypatch.setattr(engine, "MpegtsPipeline", FakePipeline)
     monkeypatch.setattr(engine, "WebRtcPipeline", FakePipeline)
+    monkeypatch.setattr(engine, "RustWebRtcPipeline", FakePipeline)
     monkeypatch.setattr(engine.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(engine, "detect_drm_devices", lambda: ("/dev/dri/card0", "/dev/dri/renderD128"))
     return StreamEngine("/plugin", logger)

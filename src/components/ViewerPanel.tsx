@@ -38,6 +38,12 @@ const METHOD_OPTIONS = [
   { data: "webrtc", label: "WebRTC (~200ms)" },
 ];
 
+// Which program serves WebRTC (docs/specs/rust-engine-parity.md).
+const ENGINE_OPTIONS = [
+  { data: "mediamtx", label: "MediaMTX" },
+  { data: "rust", label: "Rust (experimental)" },
+];
+
 function formatBytes(bytes: number): string {
   if (bytes > 1e9) return (bytes / 1e9).toFixed(1) + " GB";
   if (bytes > 1e6) return (bytes / 1e6).toFixed(1) + " MB";
@@ -159,6 +165,20 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
               }}
             />
           </PanelSectionRow>
+
+          {settings.stream_method === "webrtc" && (
+            <PanelSectionRow>
+              <DropdownItem
+                label="Engine"
+                rgOptions={ENGINE_OPTIONS}
+                selectedOption={settings.webrtc_engine ?? "mediamtx"}
+                onChange={async (opt: { data: string; label: string }) => {
+                  await setSetting("webrtc_engine", opt.data);
+                  onSettingsRefresh();
+                }}
+              />
+            </PanelSectionRow>
+          )}
 
           <PanelSectionRow>
             <DropdownItem

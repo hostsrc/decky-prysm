@@ -10,11 +10,12 @@ import json
 import logging
 from pathlib import Path
 
-from .config import DEFAULT_QUALITY, PRESETS, STREAM_METHODS
+from .config import DEFAULT_QUALITY, PRESETS, STREAM_METHODS, WEBRTC_ENGINES
 
 # key → (default, allowed values)
 SCHEMA: dict[str, tuple[str, tuple[str, ...]]] = {
     "stream_method": ("mpegts", STREAM_METHODS),
+    "webrtc_engine": ("mediamtx", WEBRTC_ENGINES),  # "rust" is experimental until tested on a Deck
     "viewer_quality": (DEFAULT_QUALITY, tuple(PRESETS)),
     "preferred_client": ("vesktop", ("vesktop", "discord")),  # Discord Go Live
 }

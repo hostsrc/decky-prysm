@@ -35,7 +35,7 @@ Status: ✅ done · 🔄 an agent is working on it · ⏳ next · 🙋 needs the
 |---|---|---|---|
 | R1 | Rust engine moves to `backend/`; CI runs fmt, clippy, tests and a static musl build | [rust-engine-parity §7](specs/rust-engine-parity.md) | ✅ #11: static-pie musl binary 5.2 MB |
 | R2 | Engine: multi-stream registry, the same HTTP API as today, sessions with cleanup, no STUN, one UDP port; CI browser e2e | [rust-engine-parity §7](specs/rust-engine-parity.md) | ✅ 17 Rust tests; e2e: screen + p1 decode, 0 lost, DELETE frees the session |
-| R3 | Python: `webrtc_engine` setting and QAM "Engine" dropdown; FFmpeg sends RTP to Rust; binary in the zip | [rust-engine-parity §7](specs/rust-engine-parity.md) | ⏳ |
+| R3 | Python: `webrtc_engine` setting and QAM "Engine" dropdown; FFmpeg sends RTP to Rust; binary in the zip | [rust-engine-parity §7](specs/rust-engine-parity.md) | ✅ 60 tests incl. the real engine with FFmpeg and recovery; zip carries `bin/prysm-engine` |
 | R4 | Deck test of both engines, phone and laptop over Wi-Fi | [rust-engine-parity §7](specs/rust-engine-parity.md) | 🙋 |
 | R5 | Rust becomes the default; MediaMTX removed (after R4) | [rust-engine-parity §7](specs/rust-engine-parity.md) | ⏳ |
 | R6 | Run `research/partydeck_probe.sh --long` in Game Mode with 2 PartyDeck players; gate for R7–R11 | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | 🙋 |

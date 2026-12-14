@@ -6,6 +6,9 @@ One pipeline per method (the "stream_method" setting):
            when Gamescope changes the framebuffer format.
   WebRTC   MediaMTX, FFmpeg publishing rtsp://127.0.0.1:8554/screen to it, and
            stream_server.py --mode webrtc on :7770 (viewer page + WHEP relay).
+  WebRTC with webrtc_engine = "rust"
+           bin/prysm-engine on :7770 (viewer page, WHEP, WebRTC) and FFmpeg
+           sending RTP to it on localhost (docs/specs/rust-engine-parity.md).
 
 Everything here blocks while processes start (up to READY_TIMEOUT_S each), so
 main.py calls it through asyncio.to_thread.
@@ -152,6 +155,17 @@ class Pipeline:
         """Repair in place after some processes died. False → restart the whole pipeline."""
         return False
 
+    def _restart_capture_only(self) -> bool:
+        """FFmpeg alone dies whenever Gamescope changes the framebuffer format:
+        restart just FFmpeg and keep the server viewers are connected to."""
+        if self.dead() != [self.ffmpeg]:
+            return False
+        try:
+            self._start_capture()
+            return True
+        except Exception:  # anything: fall back to a full restart
+            return False
+
     def stats(self) -> dict:
         """{"clients", "total_bytes", "capture_alive"}"""
         raise NotImplementedError
@@ -217,15 +231,7 @@ class WebRtcPipeline(Pipeline):
         self._start_capture()
 
     def recover(self) -> bool:
-        """FFmpeg alone dies whenever Gamescope changes the framebuffer format:
-        restart just FFmpeg and keep MediaMTX and the viewers' page running."""
-        if self.dead() != [self.ffmpeg]:
-            return False
-        try:
-            self._start_capture()
-            return True
-        except Exception:  # anything: fall back to a full restart
-            return False
+        return self._restart_capture_only()
 
     def stats(self) -> dict:
         paths = self._paths() or []
@@ -252,6 +258,75 @@ class WebRtcPipeline(Pipeline):
         return None if data is None else data.get("items", [])
 
 
+class RustWebRtcPipeline(Pipeline):
+    """WebRTC served by the Rust engine; FFmpeg stays here, as in WebRtcPipeline."""
+
+    method = "webrtc"
+
+    def start(self) -> None:
+        engine = os.path.join(self.plugin_dir, "bin", "prysm-engine")
+        if not os.path.isfile(engine):
+            raise StartError(f"Rust engine not found: {engine}")
+        ensure_ports_free([config.VIEWER_PORT])  # UDP ports: the engine exits if it can't bind them
+        os.chmod(engine, 0o755)
+        rtp_port = config.RUST_RTP_PORTS["screen"]
+        self.engine = ManagedProcess(
+            "Rust engine",
+            [engine, "--port", str(config.VIEWER_PORT),
+             "--viewer", os.path.join(self.plugin_dir, "server", "viewer.html"),
+             "--stream", f"screen={rtp_port}",
+             "--webrtc-udp-port", str(config.RUST_WEBRTC_UDP_PORT)],
+            "engine.log", self.env,
+        )
+        self.ffmpeg = ManagedProcess(
+            "FFmpeg",
+            ["ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "warning",
+             *capture_encode_args(self.quality, self.card, self.render),
+             # SPS/PPS before every keyframe: a viewer joining mid-stream can decode
+             "-bsf:v", "dump_extra=freq=keyframe",
+             "-f", "rtp", f"rtp://127.0.0.1:{rtp_port}?pkt_size={config.RTP_PACKET_SIZE}"],
+            "ffmpeg_webrtc.log", self.env,
+        )
+        self.processes = [self.engine, self.ffmpeg]
+        self.engine.start_and_wait(lambda: self._streams() is not None)
+        self._start_capture()
+
+    def recover(self) -> bool:
+        return self._restart_capture_only()
+
+    def stats(self) -> dict:
+        raw = self._engine_stats() or {}
+        return {
+            "clients": raw.get("clients", 0),
+            "total_bytes": raw.get("total_bytes", 0),
+            "capture_alive": self.ffmpeg.alive and bool(raw.get("capture_alive")),
+        }
+
+    def _start_capture(self) -> None:
+        self.ffmpeg.start()
+        wait_until(lambda: not self.ffmpeg.alive or self._screen_ready(), READY_TIMEOUT_S)
+        if not self.ffmpeg.alive:
+            raise StartError(f"FFmpeg exited ({self.ffmpeg.exit_code}), see {self.ffmpeg.log}")
+
+    def _screen_ready(self) -> bool:
+        return any(s.get("name") == "screen" and s.get("ready") for s in self._streams() or [])
+
+    @staticmethod
+    def _streams() -> list[dict] | None:
+        data = http_json(f"http://127.0.0.1:{config.VIEWER_PORT}/api/streams")
+        return None if data is None else data.get("streams", [])
+
+    @staticmethod
+    def _engine_stats() -> dict | None:
+        return http_json(f"http://127.0.0.1:{config.VIEWER_PORT}/stats")
+
+
+def pipeline_class(method: str, webrtc_engine: str) -> type[Pipeline]:
+    if method != "webrtc":
+        return MpegtsPipeline
+    return RustWebRtcPipeline if webrtc_engine == "rust" else WebRtcPipeline
+
+
 class StreamEngine:
     """Owns at most one running pipeline."""
 
@@ -261,13 +336,14 @@ class StreamEngine:
         self._pipeline: Pipeline | None = None
         self._quality = config.DEFAULT_QUALITY
         self._method = ""
+        self._webrtc_engine = "mediamtx"
         self.last_error = ""
 
     @property
     def running(self) -> bool:
         return self._pipeline is not None
 
-    def start(self, quality: str, method: str) -> None:
+    def start(self, quality: str, method: str, webrtc_engine: str = "mediamtx") -> None:
         """Start streaming. Raises StartError; nothing is left running when it does."""
         if self._pipeline:
             return
@@ -275,10 +351,9 @@ class StreamEngine:
         if shutil.which("ffmpeg") is None:
             raise StartError("ffmpeg not found on this system")
         card, render = detect_drm_devices()
-        self._log.info(f"Starting {method} {quality}: capture {card}, encoder {render}")
+        self._log.info(f"Starting {method} ({webrtc_engine}) {quality}: capture {card}, encoder {render}")
         env = {**os.environ, "XDG_RUNTIME_DIR": config.user_runtime_dir()}
-        pipeline_class = WebRtcPipeline if method == "webrtc" else MpegtsPipeline
-        pipeline = pipeline_class(self._plugin_dir, quality, card, render, env)
+        pipeline = pipeline_class(method, webrtc_engine)(self._plugin_dir, quality, card, render, env)
         try:
             pipeline.start()
         except StartError:
@@ -287,7 +362,7 @@ class StreamEngine:
         except Exception as e:  # anything unexpected still must not leave orphans
             pipeline.stop()
             raise StartError(f"Failed to start: {e}") from e
-        self._pipeline, self._quality, self._method = pipeline, quality, method
+        self._pipeline, self._quality, self._method, self._webrtc_engine = pipeline, quality, method, webrtc_engine
 
     def stop(self) -> None:
         if self._pipeline:
@@ -309,7 +384,7 @@ class StreamEngine:
             return True
         self.stop()
         try:
-            self.start(self._quality, self._method)
+            self.start(self._quality, self._method, self._webrtc_engine)
             return True
         except Exception as e:  # StartError, or anything unexpected: stop cleanly and say why
             self.stop()
