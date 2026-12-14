@@ -70,6 +70,7 @@ jobs:
   # prysm-pwcapture links libpipewire-0.3 (glibc), so it is not in the workspace's
   # default-members and the job above never builds it. It builds and tests in the Ubuntu
   # 24.04 image from backend/pwcapture/ci, with a headless PipeWire and a test video source.
+  # The same image runs the engine's per-player e2e.
   pwcapture:
     runs-on: ubuntu-latest
     steps:
@@ -84,6 +85,12 @@ jobs:
         with:
           name: prysm-pwcapture
           path: backend/target/release/prysm-pwcapture
+      # The engine with --per-player (built here against glibc), the helper from the step
+      # above and ffmpeg/libx264: two test sources become p1 and p2 (native-pipewire-capture R9).
+      - name: Per-player streams e2e
+        run: >-
+          docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src
+          prysm-pwcapture-ci backend/engine/ci/players.sh "" target/release/prysm-pwcapture
 
   build:
     runs-on: ubuntu-latest
