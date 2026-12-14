@@ -67,6 +67,24 @@ jobs:
           python-version: "3.11"
       - run: pip install pytest && python -m pytest tests/test_rust_pipeline.py -o addopts= -v
 
+  # prysm-pwcapture links libpipewire-0.3 (glibc), so it is not in the workspace's
+  # default-members and the job above never builds it. It builds and tests in the Ubuntu
+  # 24.04 image from backend/pwcapture/ci, with a headless PipeWire and a test video source.
+  pwcapture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the CI image (linux/amd64)
+        run: docker build --platform linux/amd64 -t prysm-pwcapture-ci backend/pwcapture/ci
+      - name: fmt, clippy, test, release build, ldd, integration test
+        run: >-
+          docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src
+          prysm-pwcapture-ci backend/pwcapture/ci/check.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prysm-pwcapture
+          path: backend/target/release/prysm-pwcapture
+
   build:
     runs-on: ubuntu-latest
     needs: rust  # packages the static prysm-engine it built

@@ -1,5 +1,8 @@
 [workspace]
-members = ["engine"]
+members = ["engine", "pwcapture"]
+# pwcapture links libpipewire-0.3 (glibc); it is built in its own container job.
+# Plain `cargo build/test/clippy` here only touches the static musl engine.
+default-members = ["engine"]
 resolver = "2"
 
 [profile.release]
