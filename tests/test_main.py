@@ -16,6 +16,7 @@ class FakeEngine:
         self.recover_ok = True
         self.last_error = ""
         self.calls = []
+        self.clients = 0
 
     def start(self, quality, method, webrtc_engine="mediamtx", per_player=False):
         self.calls.append(("start", quality, method, webrtc_engine, per_player))
@@ -41,13 +42,26 @@ class FakeEngine:
         return [{"label": "Local network", "url": self.viewer_url(), "name_url": ""}] if self.running else []
 
     def stats(self):
-        return {"clients": 0}
+        return {"clients": self.clients}
+
+
+class FakeSleepBlock:
+    def __init__(self):
+        self.held = False
+
+    def hold(self):
+        self.held = True
+        return True
+
+    def release(self):
+        self.held = False
 
 
 def make_plugin():
     plugin = main.Plugin()
     plugin._setup()
     plugin.engine = FakeEngine()
+    plugin.awake = FakeSleepBlock()
     return plugin
 
 
@@ -140,9 +154,53 @@ def test_stop_returns_to_idle(decky):
 def test_status_has_the_fields_the_qam_reads(decky, monkeypatch):
     monkeypatch.setattr(main.DiscordApp, "is_running", staticmethod(lambda: False))
     status = run(make_plugin().get_status())
-    assert set(status) == {"mode", "viewer_url", "viewer_urls", "discord_running", "discord_ipc"}
+    assert set(status) == {"mode", "viewer_url", "viewer_urls", "discord_running", "discord_ipc", "awake"}
 
 
 def test_invalid_setting_is_refused(decky):
     with pytest.raises(ValueError):
         run(make_plugin().set_setting("stream_method", "hls"))
+
+
+def test_sleep_is_blocked_only_while_someone_watches(decky):
+    async def scenario():
+        plugin = make_plugin()
+        await plugin.viewer_start()
+        await plugin._watch_stream()
+        nobody = plugin.awake.held
+        plugin.engine.clients = 2
+        await plugin._watch_stream()
+        watched = plugin.awake.held
+        plugin.engine.clients = 0
+        await plugin._watch_stream()
+        left = plugin.awake.held
+        return nobody, watched, left
+    assert run(scenario()) == (False, True, False)
+
+
+def test_keep_awake_off_never_blocks_sleep(decky):
+    async def scenario():
+        plugin = make_plugin()
+        await plugin.set_setting("keep_awake", False)
+        await plugin.viewer_start()
+        plugin.engine.clients = 3
+        await plugin._watch_stream()
+        return plugin.awake.held
+    assert run(scenario()) is False
+
+
+def test_stopping_or_failing_releases_the_block(decky):
+    async def scenario():
+        plugin = make_plugin()
+        await plugin.viewer_start()
+        plugin.engine.clients = 1
+        await plugin._watch_stream()
+        held_live = plugin.awake.held
+        await plugin.viewer_stop()
+        after_stop = plugin.awake.held
+        await plugin.viewer_start()
+        await plugin._watch_stream()
+        plugin.engine.recover_ok = False
+        await plugin._watch_stream()
+        return held_live, after_stop, plugin.awake.held, plugin.mode
+    assert run(scenario()) == (True, False, False, "idle")

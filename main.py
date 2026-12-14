@@ -12,6 +12,7 @@ automatic recovery wait for each other.
 import asyncio
 
 import decky
+from prysm.awake import SleepBlock
 from prysm.discord import DiscordApp, DiscordIPC, toggle_go_live
 from prysm.engine import StartError, StreamEngine
 from prysm.settings import Settings
@@ -30,6 +31,7 @@ class Plugin:
         self.engine = StreamEngine(decky.DECKY_PLUGIN_DIR, decky.logger)
         self.discord_ipc = DiscordIPC(decky.logger)
         self.discord_app = DiscordApp(decky.logger)
+        self.awake = SleepBlock(decky.logger)
         self.mode = IDLE
         self._lock = asyncio.Lock()
         self._monitoring = True
@@ -58,8 +60,19 @@ class Plugin:
             if self.mode != VIEWER:
                 return
             if not await asyncio.to_thread(self.engine.check_and_recover):
+                await asyncio.to_thread(self.awake.release)
                 await self._set_mode(IDLE)
                 await decky.emit("stream_error", self.engine.last_error or "Streaming stopped")
+                return
+            await self._update_awake()
+
+    async def _update_awake(self) -> None:
+        """Block sleep while the stream has viewers and the setting is on (prysm/awake.py)."""
+        viewers = (await asyncio.to_thread(self.engine.stats)).get("clients", 0)
+        if self.settings.get("keep_awake") and viewers > 0:
+            await asyncio.to_thread(self.awake.hold)
+        else:
+            await asyncio.to_thread(self.awake.release)
 
     async def _set_mode(self, mode: str) -> None:
         self.mode = mode
@@ -82,6 +95,7 @@ class Plugin:
             "viewer_urls": await asyncio.to_thread(self.engine.viewer_addresses),
             "discord_running": await asyncio.to_thread(DiscordApp.is_running),
             "discord_ipc": self.discord_ipc.connected,
+            "awake": self.awake.held,  # sleep is blocked because someone is watching
         }
 
     # -- Streaming to browsers ----------------------------------------------
@@ -105,6 +119,7 @@ class Plugin:
     async def viewer_stop(self) -> dict:
         async with self._lock:
             await asyncio.to_thread(self.engine.stop)
+            await asyncio.to_thread(self.awake.release)
             if self.mode == VIEWER:
                 await self._set_mode(IDLE)
         return {"success": True}

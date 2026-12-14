@@ -83,6 +83,13 @@ How to choose:
 - **Network:** 5 GHz Wi-Fi handles every preset. Over a VPN from outside your home, your home upload speed is the
   limit: try 720p30 or 480p30 if the picture stutters.
 
+## Keeping the Deck awake
+
+Steam puts the Deck to sleep after its idle time, and viewers would lose the picture. With **Keep awake while
+watched** (on by default), Prysm pauses sleep while at least one viewer is connected; the QAM then shows
+**Sleep: Paused**. Nobody watching: the Deck sleeps as usual. While paused, the power button can't put the Deck to
+sleep either: stop streaming first, or turn the toggle off.
+
 ## Watching on another network
 
 Prysm has no password, so never forward its ports on your router. Use Tailscale or NetBird instead. While

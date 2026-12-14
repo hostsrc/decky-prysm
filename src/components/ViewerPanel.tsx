@@ -168,6 +168,11 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
               <Field label="Players">{stats.players ?? 0}</Field>
             </PanelSectionRow>
           )}
+          {status.awake && (
+            <PanelSectionRow>
+              <Field label="Sleep">Paused</Field>
+            </PanelSectionRow>
+          )}
           <PanelSectionRow>
             <Field label="Sent">
               {formatBytes(stats.total_bytes)}
@@ -236,6 +241,18 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
               selectedOption={settings.viewer_quality ?? "720p60"}
               onChange={async (opt: { data: string; label: string }) => {
                 await setSetting("viewer_quality", opt.data);
+                onSettingsRefresh();
+              }}
+            />
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <ToggleField
+              label="Keep awake while watched"
+              description="The Deck won't sleep while someone is watching, not even from the power button. Stop streaming to let it sleep."
+              checked={settings.keep_awake ?? true}
+              onChange={async (on: boolean) => {
+                await setSetting("keep_awake", on);
                 onSettingsRefresh();
               }}
             />

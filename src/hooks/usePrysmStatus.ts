@@ -10,6 +10,7 @@ const INITIAL_STATUS: PrysmStatus = {
   viewer_urls: [],
   discord_running: false,
   discord_ipc: false,
+  awake: false,
 };
 
 /** Backend status, refreshed every few seconds and whenever the mode changes. */
