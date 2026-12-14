@@ -1,41 +1,33 @@
-.PHONY: build dist clean deploy
+.PHONY: build typecheck test check dist deploy clean
 
-VERSION := $(shell node -p "require('./package.json').version")
-DIST_DIR := /tmp/prysm-dist
+VERSION  := $(shell node -p "require('./package.json').version")
 ZIP_NAME := Prysm-v$(VERSION).zip
-DECK_IP ?= 192.168.88.197
-PLUGIN_DIR := /home/deck/homebrew/plugins/Prysm
+MEDIAMTX := build/mediamtx
+DECK_USER ?= deck
 
 build:
 	pnpm build
 
-dist: build
-	rm -rf $(DIST_DIR)
-	mkdir -p $(DIST_DIR)/Prysm/{dist,server,bin,defaults}
-	cp plugin.json package.json main.py LICENSE README.md $(DIST_DIR)/Prysm/
-	cp dist/index.js $(DIST_DIR)/Prysm/dist/
-	cp server/stream_server.py server/viewer.html $(DIST_DIR)/Prysm/server/
-	cp bin/mediamtx.yml $(DIST_DIR)/Prysm/bin/
-	cp defaults/settings.json $(DIST_DIR)/Prysm/defaults/
-	@if [ -f /tmp/mediamtx ]; then \
-		cp /tmp/mediamtx $(DIST_DIR)/Prysm/bin/mediamtx; \
-		chmod +x $(DIST_DIR)/Prysm/bin/mediamtx; \
-	else \
-		echo "WARNING: MediaMTX binary not found at /tmp/mediamtx (WebRTC mode unavailable)"; \
-	fi
-	cd $(DIST_DIR) && zip -r $(CURDIR)/$(ZIP_NAME) Prysm/
-	@echo "Created $(ZIP_NAME) ($$(du -sh $(ZIP_NAME) | cut -f1))"
+typecheck:
+	pnpm typecheck
 
-deploy: build
-	scp dist/index.js main.py deck@$(DECK_IP):/tmp/
-	scp server/stream_server.py server/viewer.html deck@$(DECK_IP):/tmp/
-	ssh deck@$(DECK_IP) "sudo mkdir -p $(PLUGIN_DIR)/server && \
-		sudo cp /tmp/index.js $(PLUGIN_DIR)/dist/index.js && \
-		sudo cp /tmp/main.py $(PLUGIN_DIR)/main.py && \
-		sudo cp /tmp/stream_server.py /tmp/viewer.html $(PLUGIN_DIR)/server/ && \
-		sudo systemctl restart plugin_loader && \
-		sudo pkill -f steamwebhelper"
-	@echo "Deployed to $(DECK_IP)"
+# Needs pytest (`pip install pytest`, or `uv run --with pytest pytest`).
+test:
+	python3 -m pytest
+
+check: typecheck test
+
+$(MEDIAMTX):
+	scripts/fetch-mediamtx.sh $@
+
+dist: build $(MEDIAMTX)
+	scripts/package.sh $(ZIP_NAME) $(MEDIAMTX)
+
+# make deploy DECK_IP=192.168.1.50   (installs the zip with install.sh; asks for sudo on the device)
+deploy: dist
+	@test -n "$(DECK_IP)" || { echo "usage: make deploy DECK_IP=<device ip>"; exit 1; }
+	scp $(ZIP_NAME) install.sh $(DECK_USER)@$(DECK_IP):/tmp/
+	ssh -t $(DECK_USER)@$(DECK_IP) "PRYSM_ZIP=/tmp/$(ZIP_NAME) bash /tmp/install.sh"
 
 clean:
-	rm -rf dist/ $(DIST_DIR) *.zip
+	rm -rf dist/ build/ *.zip

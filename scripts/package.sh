@@ -1,0 +1,38 @@
+#!/bin/bash
+# Build the installable plugin zip. This is the only place that knows which
+# files ship and where they go; `make dist`, `make deploy` and both GitHub
+# workflows call it.
+#
+#   scripts/package.sh <zip-path> [mediamtx-binary]
+#
+# Run `pnpm build` first (it writes dist/index.js). Without a MediaMTX binary
+# the zip still works, but only for the MPEG-TS method.
+set -euo pipefail
+
+ZIP="${1:?usage: $0 <zip-path> [mediamtx-binary]}"
+MEDIAMTX="${2:-}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ZIP_ABS="$(cd "$(dirname "$ZIP")" && pwd)/$(basename "$ZIP")"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+P="$STAGE/Prysm"
+
+[ -f "$ROOT/dist/index.js" ] || { echo "dist/index.js missing: run pnpm build first" >&2; exit 1; }
+
+mkdir -p "$P/dist" "$P/server" "$P/bin" "$P/py_modules"
+cp "$ROOT"/{plugin.json,package.json,main.py,LICENSE,README.md} "$P/"   # Decky plugin root
+cp "$ROOT/dist/index.js" "$P/dist/"                                    # QAM panel
+cp -R "$ROOT/py_modules/prysm" "$P/py_modules/"                        # backend logic
+cp "$ROOT"/server/{stream_server.py,viewer.html,mpegts_viewer.html} "$P/server/"
+cp "$ROOT/bin/mediamtx.yml" "$P/bin/"
+find "$P" -name __pycache__ -prune -exec rm -rf {} +
+
+if [ -n "$MEDIAMTX" ]; then
+    install -m 755 "$MEDIAMTX" "$P/bin/mediamtx"
+else
+    echo "warning: no MediaMTX binary given; the WebRTC method will not work" >&2
+fi
+
+rm -f "$ZIP_ABS"
+(cd "$STAGE" && zip -qr "$ZIP_ABS" Prysm)
+echo "Created $ZIP ($(du -h "$ZIP_ABS" | cut -f1))"

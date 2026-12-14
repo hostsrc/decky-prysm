@@ -3,10 +3,19 @@ name: Build
 on:
   push:
     branches: [main, develop]
-  pull_request:
-    branches: [main]
+  pull_request:  # every PR, including PRs stacked on other branches
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"  # Decky Loader's Python
+      - run: pip install pytest
+      - run: python -m pytest
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -22,24 +31,10 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
       - run: pnpm build
-
-      - name: Download MediaMTX
-        run: |
-          curl -sL "https://github.com/bluenviron/mediamtx/releases/download/v1.11.3/mediamtx_v1.11.3_linux_amd64.tar.gz" \
-            | tar xz mediamtx
-          chmod +x mediamtx
-
-      - name: Create plugin zip
-        run: |
-          mkdir -p Prysm/{dist,server,bin,defaults}
-          cp plugin.json package.json main.py LICENSE README.md Prysm/
-          cp dist/index.js Prysm/dist/
-          cp server/stream_server.py server/viewer.html Prysm/server/
-          cp bin/mediamtx.yml Prysm/bin/
-          cp defaults/settings.json Prysm/defaults/
-          cp mediamtx Prysm/bin/
-          zip -r Prysm-dev.zip Prysm/
+      - run: scripts/fetch-mediamtx.sh build/mediamtx
+      - run: scripts/package.sh Prysm-dev.zip build/mediamtx
 
       - uses: actions/upload-artifact@v4
         with:

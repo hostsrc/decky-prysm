@@ -23,33 +23,26 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Tag must match package.json
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json ($expected)"; exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pytest && python -m pytest
+
       - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
       - run: pnpm build
-
-      - name: Get version
-        id: version
-        run: echo "version=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-
-      - name: Download MediaMTX
-        run: |
-          MEDIAMTX_VERSION="1.11.3"
-          curl -sL "https://github.com/bluenviron/mediamtx/releases/download/v${MEDIAMTX_VERSION}/mediamtx_v${MEDIAMTX_VERSION}_linux_amd64.tar.gz" \
-            | tar xz mediamtx
-          chmod +x mediamtx
-
-      - name: Create distribution zip
-        run: |
-          mkdir -p Prysm/{dist,server,bin,defaults}
-          cp plugin.json package.json main.py LICENSE README.md Prysm/
-          cp dist/index.js Prysm/dist/
-          cp server/stream_server.py server/viewer.html Prysm/server/
-          cp bin/mediamtx.yml Prysm/bin/
-          cp defaults/settings.json Prysm/defaults/
-          cp mediamtx Prysm/bin/
-          zip -r Prysm-${{ steps.version.outputs.version }}.zip Prysm/
+      - run: scripts/fetch-mediamtx.sh build/mediamtx
+      - run: scripts/package.sh "Prysm-$GITHUB_REF_NAME.zip" build/mediamtx
 
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: Prysm-${{ steps.version.outputs.version }}.zip
+          files: Prysm-${{ github.ref_name }}.zip
           generate_release_notes: true

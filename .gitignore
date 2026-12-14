@@ -1,11 +1,9 @@
 # Dependencies
 node_modules/
-py_modules/
 
 # Build output
 dist/
-out/
-backend/out/
+build/
 
 # Environment
 .env
@@ -25,11 +23,14 @@ Thumbs.db
 /tmp/
 *.pyc
 __pycache__/
+.pytest_cache/
 
 # Package manager
 package-lock.json
 yarn.lock
-backend/src/prysm-engine/target/
+
+# Rust build output (future/prysm-engine)
+target/
 
 # Distribution
 *.zip
