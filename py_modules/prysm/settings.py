@@ -1,0 +1,61 @@
+"""The user's saved choices (prysm.json in Decky's settings folder).
+
+Only the keys in SCHEMA exist. Values outside a key's choices fall back to
+its default, so an old or hand-edited file can't break streaming.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+from .config import DEFAULT_QUALITY, PRESETS, STREAM_METHODS
+
+# key → (default, allowed values)
+SCHEMA: dict[str, tuple[str, tuple[str, ...]]] = {
+    "stream_method": ("mpegts", STREAM_METHODS),
+    "viewer_quality": (DEFAULT_QUALITY, tuple(PRESETS)),
+    "preferred_client": ("vesktop", ("vesktop", "discord")),  # Discord Go Live
+}
+
+
+class Settings:
+    def __init__(self, settings_dir: str, logger: logging.Logger) -> None:
+        self._path = Path(settings_dir) / "prysm.json"
+        self._log = logger
+        self._data = self._load()
+
+    def get(self, key: str) -> str:
+        return self._data[key]
+
+    def set(self, key: str, value: object) -> None:
+        if key not in SCHEMA:
+            raise ValueError(f"unknown setting {key!r}")
+        if value not in SCHEMA[key][1]:
+            raise ValueError(f"{value!r} is not a valid {key}")
+        self._data[key] = value
+        self._save()
+
+    def all(self) -> dict[str, str]:
+        return dict(self._data)
+
+    def _load(self) -> dict[str, str]:
+        saved: dict = {}
+        if self._path.exists():
+            try:
+                saved = json.loads(self._path.read_text())
+            except (OSError, ValueError) as e:
+                self._log.warning(f"Ignoring unreadable {self._path}: {e}")
+        if not isinstance(saved, dict):
+            saved = {}
+        return {
+            key: saved[key] if saved.get(key) in allowed else default
+            for key, (default, allowed) in SCHEMA.items()
+        }
+
+    def _save(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(self._data, indent=2))
+        tmp.replace(self._path)  # never leave a half-written file
