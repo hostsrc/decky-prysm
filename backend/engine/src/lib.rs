@@ -8,6 +8,9 @@
 //!   PipeWire (Gamescope) → DMA-BUF → VAAPI encode → WebRTC → Browser
 
 pub mod capture;
+pub mod pair;
+pub mod players;
+pub mod procinfo;
 pub mod rtc;
 pub mod server;
 pub mod sessions;
