@@ -92,6 +92,7 @@ Download `Prysm-v0.2.0.zip` from [Releases](https://github.com/hostsrc/decky-pry
 | System | Status |
 |--------|--------|
 | SteamOS on Steam Deck | Tested |
+| SteamOS on Steam Machine | Expected to work, not tested yet - reports welcome |
 | Bazzite and other gamescope-session distros | Expected to work, not tested yet - reports welcome |
 
 Prysm finds the GPU that drives the screen by itself (it is not always `/dev/dri/card0`).
