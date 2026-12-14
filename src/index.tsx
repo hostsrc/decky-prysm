@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { definePlugin } from "@decky/api";
+import { addEventListener, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { PanelSection, PanelSectionRow, Field } from "@decky/ui";
 import { FaProjectDiagram } from "react-icons/fa";
 
@@ -45,8 +45,18 @@ function PrysmRoot() {
   );
 }
 
-export default definePlugin(() => ({
-  name: "Prysm",
-  content: <PrysmRoot />,
-  icon: <FaProjectDiagram />,
-}));
+export default definePlugin(() => {
+  // Sent when automatic recovery gives up. Registered here, not in the panel,
+  // so the toast also shows while the user is in a game with the QAM closed.
+  const onStreamError = (message: string) => toaster.toast({ title: "Prysm", body: message });
+  addEventListener<[string]>("stream_error", onStreamError);
+
+  return {
+    name: "Prysm",
+    content: <PrysmRoot />,
+    icon: <FaProjectDiagram />,
+    onDismount() {
+      removeEventListener("stream_error", onStreamError);
+    },
+  };
+});

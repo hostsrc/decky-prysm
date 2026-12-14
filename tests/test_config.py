@@ -18,6 +18,12 @@ def test_mediamtx_accepts_exactly_the_stream_names():
     assert re.fullmatch(player_pattern, "p8") and not re.fullmatch(player_pattern, "p9")
 
 
+def test_mediamtx_tcp_ports_match_its_config():
+    yml = (ROOT / "bin" / "mediamtx.yml").read_text()
+    bound = {int(p) for p in re.findall(r"^(?:rtspAddress|webrtcAddress|apiAddress): 127\.0\.0\.1:(\d+)$", yml, re.M)}
+    assert bound == set(config.MEDIAMTX_TCP_PORTS)
+
+
 def test_qam_quality_dropdown_lists_every_preset():
     tsx = (ROOT / "src" / "components" / "ViewerPanel.tsx").read_text()
     block = tsx[tsx.index("QUALITY_OPTIONS"):tsx.index("];", tsx.index("QUALITY_OPTIONS"))]

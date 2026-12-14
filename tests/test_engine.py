@@ -77,6 +77,19 @@ def test_mpegts_pipeline_starts_real_server_and_stops_it(monkeypatch, free_port)
     assert pipeline.dead() == pipeline.processes
 
 
+def test_refuses_to_start_when_the_port_is_taken(monkeypatch, free_port):
+    # A leftover server from a crash would pass the "does it answer" check.
+    import socket
+    monkeypatch.setattr(config, "VIEWER_PORT", free_port)
+    with socket.socket() as squatter:
+        squatter.bind(("127.0.0.1", free_port))
+        squatter.listen()
+        pipeline = MpegtsPipeline(str(ROOT), "720p30", "c", "r", dict(os.environ))
+        with pytest.raises(StartError, match=f"Port {free_port} is already in use"):
+            pipeline.start()
+        assert pipeline.processes == []
+
+
 # ── WebRTC recovery ──
 
 class FakeProcess:
@@ -102,6 +115,15 @@ def test_webrtc_restarts_only_ffmpeg_when_only_ffmpeg_died(monkeypatch):
     monkeypatch.setattr(p, "_start_capture", lambda: restarted.append(True))
     assert p.recover() is True and restarted == [True]
     assert not p.mediamtx.stopped and not p.viewer.stopped
+
+
+def test_webrtc_falls_back_to_full_restart_on_any_error(monkeypatch):
+    p = webrtc_with(True, True, False)
+
+    def boom():
+        raise OSError("log file not writable")
+    monkeypatch.setattr(p, "_start_capture", boom)
+    assert p.recover() is False
 
 
 def test_webrtc_asks_for_a_full_restart_otherwise(monkeypatch):
@@ -190,6 +212,18 @@ def test_failed_restart_stops_and_explains(fake_engine):
     assert fake_engine.check_and_recover() is False
     assert not fake_engine.running
     assert fake_engine.last_error == "Streaming stopped: Stream server exited (1)"
+
+
+def test_unexpected_error_during_restart_stops_cleanly(fake_engine, monkeypatch):
+    fake_engine.start("720p30", "mpegts")
+    FakePipeline.instances[-1].dead_list = [FakeProcess("Stream server", alive=False)]
+
+    def broken_detect():
+        raise PermissionError("/sys/class/drm")
+    monkeypatch.setattr(engine, "detect_drm_devices", broken_detect)
+    assert fake_engine.check_and_recover() is False
+    assert not fake_engine.running and "PermissionError" not in fake_engine.last_error
+    assert fake_engine.last_error == "Streaming stopped: /sys/class/drm"
 
 
 def test_stats_when_idle(fake_engine):
