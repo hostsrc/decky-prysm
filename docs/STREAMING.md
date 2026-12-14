@@ -32,7 +32,7 @@ the Deck's screen to yours, which hasn't been measured.
 
 | | WebRTC + Rust (default) | WebRTC + MediaMTX (fallback) | MPEG-TS |
 |---|---|---|---|
-| Browser buffer | 10–25 ms | 14–25 ms | 87–259 ms |
+| Browser buffer | 10–25 ms | 14–25 ms | 0.1–0.4 s |
 | Frames per second reached | 59.6 at 60, 89.4 at 90 | 60 at 60, 89.3 at 90 | 59.8 at 60, 89.5 at 90 |
 | Lost packets | 0 | 0 | none possible (TCP), but stalls if the network can't keep up |
 | Frames the page dropped (10 s) | 10 | 121 | 8 |
@@ -61,7 +61,8 @@ It is always a few hundred milliseconds behind, and shows only the whole screen.
 ## Quality presets
 
 Every preset sends a variable bitrate: calm scenes use less, and fast action may peak at 1.5 times the
-average. A keyframe comes every 2 seconds, so a new viewer may wait up to 2 seconds for the first picture.
+average. A keyframe comes every 2 seconds on WebRTC and every second on MPEG-TS (its browser player needs
+that), so a new viewer may wait that long for the first picture.
 
 | Preset | Average | Peak | Good for |
 |---|---|---|---|
