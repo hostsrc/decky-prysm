@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Stream your Steam Deck screen to any browser.</strong><br>
+  <strong>Stream your SteamOS screen (Steam Deck, Steam Machine) to any browser.</strong><br>
   Hardware accelerated, one-tap start from Game Mode.
 </p>
 
@@ -24,7 +24,7 @@
 ## How It Works
 
 ```
-Steam Deck (Game Mode)
+Steam Deck / Steam Machine (Game Mode)
 ┌────────────────────────────────────────────────────────┐
 │                                                        │
 │  Gamescope → kmsgrab → FFmpeg (VAAPI H.264)            │
@@ -48,12 +48,12 @@ Steam Deck (Game Mode)
 
 ## Features
 
-- **One-tap streaming** from Steam Deck QAM (Quick Access Menu)
+- **One-tap streaming** from the QAM (Quick Access Menu)
 - **Two streaming methods:**
   - **MPEG-TS** - stable, ~500ms latency, works everywhere
   - **WebRTC** - lower latency ~200ms via MediaMTX
 - **VAAPI hardware encoding** - H.264 on AMD GPU, near-zero CPU usage
-- **Quality presets** - 480p30, 720p30, 720p60, 1080p30, 1080p60
+- **Quality presets** - 480p30, 720p30, 720p60, 1080p30, 1080p60, 1440p60 and Native 60fps. The stream keeps the screen's aspect ratio (16:10 on the Deck, 16:9 on a TV) and is never upscaled, so 1080p on an 800p Deck streams at 800p
 - **Live stats** - viewers, bytes sent, encoder status in QAM
 - **Auto-restart** - recovers from capture failures
 - **No Desktop Mode required** - works entirely in Game Mode
@@ -73,7 +73,7 @@ Download `Prysm-v0.2.0.zip` from [Releases](https://github.com/hostsrc/decky-pry
 
 ## Usage
 
-1. Open a game on your Steam Deck
+1. Open a game on your Steam Deck or Steam Machine
 2. Press **`...`** (QAM button)
 3. Find **Prysm** in the plugin list
 4. Choose **Method** (MPEG-TS or WebRTC) and **Quality**
@@ -82,7 +82,7 @@ Download `Prysm-v0.2.0.zip` from [Releases](https://github.com/hostsrc/decky-pry
 
 ## Requirements
 
-- **Steam Deck** running SteamOS 3.5+, or another Game Mode (gamescope-session) system such as **Bazzite**
+- **Steam Deck** or **Steam Machine** running SteamOS, or another Game Mode (gamescope-session) system such as **Bazzite**
 - **Decky Loader** installed
 - **FFmpeg** with VAAPI H.264 encoding (pre-installed on SteamOS)
 - Game must NOT have `ENABLE_GAMESCOPE_WSI=0` in launch options
@@ -189,7 +189,9 @@ decky-prysm/
 - [x] MPEG-TS streaming with mpegts.js viewer
 - [x] WebRTC streaming via MediaMTX
 - [x] VAAPI hardware H.264 encoding
-- [x] Quality presets (480p → 1080p60)
+- [x] Quality presets (480p → 1440p60, native)
+- [ ] HDR output (Steam Machine on an HDR TV): tone-map to SDR before encoding
+- [ ] Choose the display when two are connected
 - [x] Live stats in QAM
 - [x] Auto-restart on capture failure
 - [x] Decky Plugin Store distribution zip

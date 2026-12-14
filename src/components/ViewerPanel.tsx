@@ -30,6 +30,8 @@ const QUALITY_OPTIONS = [
   { data: "720p60", label: "720p 60fps" },
   { data: "1080p30", label: "1080p 30fps" },
   { data: "1080p60", label: "1080p 60fps" },
+  { data: "1440p60", label: "1440p 60fps" },
+  { data: "native60", label: "Native 60fps" },
 ];
 
 const METHOD_OPTIONS = [

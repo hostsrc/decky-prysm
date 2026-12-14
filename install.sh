@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prysm installer for Steam Deck, Bazzite and other gamescope-session systems
+# Prysm installer for Steam Deck, Steam Machine, Bazzite and other gamescope-session systems
 # with Decky Loader. Run it in a terminal (Desktop Mode → Konsole, or SSH).
 #
 # Usage:

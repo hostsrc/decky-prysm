@@ -26,13 +26,49 @@ DRM_CARD = "/dev/dri/card0"
 RENDER_NODE = "/dev/dri/renderD128"
 FFMPEG_LOG = "/tmp/prysm/ffmpeg.log"
 
+# name: (max output height or None for the screen's own size, fps, bitrate kbps)
 PRESETS = {
-    "480p30":  (854, 480, 30, 2500),
-    "720p30":  (1280, 720, 30, 5000),
-    "720p60":  (1280, 720, 60, 8000),
-    "1080p30": (1920, 1080, 30, 8000),
-    "1080p60": (1920, 1080, 60, 12000),
+    "480p30":   (480, 30, 2500),
+    "720p30":   (720, 30, 5000),
+    "720p60":   (720, 60, 8000),
+    "1080p30":  (1080, 30, 8000),
+    "1080p60":  (1080, 60, 12000),
+    "1440p60":  (1440, 60, 20000),
+    "native60": (None, 60, 30000),
 }
+DEFAULT_QUALITY = "720p30"
+
+
+def scale_filter(height):
+    """kmsgrab frame → VAAPI NV12, keeping the screen's aspect ratio.
+
+    The width follows the height (-2 = keep aspect, even number for H.264), so
+    a 16:10 Steam Deck stays 16:10 and a 16:9 TV stays 16:9. min(ih, height)
+    never upscales: 1080p on an 800p Deck stays 800p.
+    """
+    size = "" if height is None else f"w=-2:h=min(ih\\,{height}):"
+    return f"hwmap=derive_device=vaapi,scale_vaapi={size}format=nv12"
+
+
+def capture_encode_args(quality, card, render):
+    """kmsgrab capture + VAAPI H.264 encode arguments, without the output.
+
+    Shared by the MPEG-TS server here and the WebRTC path in main.py.
+    """
+    height, fps, br = PRESETS.get(quality, PRESETS[DEFAULT_QUALITY])
+    return [
+        "-fflags", "nobuffer",
+        "-flags", "low_delay",
+        "-device", card,
+        "-framerate", str(fps),
+        "-f", "kmsgrab", "-i", "-",
+        "-vaapi_device", render,
+        "-vf", scale_filter(height),
+        "-c:v", "h264_vaapi",
+        "-b:v", f"{br}k", "-maxrate", f"{br}k",
+        "-bufsize", f"{br // 2}k",
+        "-g", str(fps), "-bf", "0",
+    ]
 
 VIEWER_HTML = r"""<!DOCTYPE html>
 <html><head>
@@ -212,20 +248,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def start_ffmpeg(quality):
-    w, h, fps, br = PRESETS.get(quality, PRESETS["720p30"])
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-        "-fflags", "nobuffer",
-        "-flags", "low_delay",
-        "-device", DRM_CARD,
-        "-framerate", str(fps),
-        "-f", "kmsgrab", "-i", "-",
-        "-vaapi_device", RENDER_NODE,
-        "-vf", f"hwmap=derive_device=vaapi,scale_vaapi=w={w}:h={h}:format=nv12",
-        "-c:v", "h264_vaapi",
-        "-b:v", f"{br}k", "-maxrate", f"{br}k",
-        "-bufsize", f"{br // 2}k",
-        "-g", str(fps), "-bf", "0",
+        *capture_encode_args(quality, DRM_CARD, RENDER_NODE),
         "-f", "mpegts",
         "-muxdelay", "0", "-muxpreload", "0",
         "-flush_packets", "1",
