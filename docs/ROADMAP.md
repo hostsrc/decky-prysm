@@ -41,7 +41,7 @@ Status: ✅ done · 🔄 an agent is working on it · ⏳ next · 🙋 needs the
 | R6 | Run `research/partydeck_probe.sh --long` in Game Mode with 2 PartyDeck players; gate for R7–R11 | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | 🙋 |
 | R7 | `prysm-pwcapture list`: find gamescope nodes as root; CI with a headless PipeWire | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ✅ built ahead of R6 (owner: build to the end); Ubuntu 24.04, needs GLIBC_2.34 + libpipewire-0.3; finds a test source in CI. Gamescope nodes unverified until R6 |
 | R8 | Helper capture: NV12 negotiation, frame pacing, raw output | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ✅ 24 unit tests; 30 fps source → 58/60 frames in 2 s, static source → 30.0 fps by repeats. Known: judder when source and output rates match (clock drift) |
-| R9 | Engine runs helper + FFmpeg per player as `p1`–`p8`; CI e2e with two sources | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ⏳ |
+| R9 | Engine runs helper + FFmpeg per player as `p1`–`p8`; CI e2e with two sources | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ✅ `--per-player`; CI: two test sources → `p1`/`p2` ready in 0.2 s, a stopped source's stream removed in under 2 s, no processes left after SIGTERM. The e2e checks `/api/streams` and RTP bytes, not Chrome playback; PartyDeck process tree unverified until R6 |
 | R10 | Python and QAM "Per-player streams" toggle; helper in the zip | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ⏳ |
 | R11 | Deck test with PartyDeck, 2 and 4 players | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | 🙋 |
 
