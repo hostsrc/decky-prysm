@@ -5,7 +5,10 @@
 //! PipeWire socket the usual way (`PIPEWIRE_RUNTIME_DIR`, then `XDG_RUNTIME_DIR`); the plugin
 //! runs it as root with `XDG_RUNTIME_DIR=/run/user/<uid>`.
 
+mod capture;
+mod frame;
 mod list;
+mod pacing;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;
@@ -25,6 +28,8 @@ enum Command {
         #[arg(long, default_value = "gamescope")]
         name_prefix: String,
     },
+    /// Read one node and write raw frames to stdout at a constant rate.
+    Capture(capture::Options),
 }
 
 fn main() -> ExitCode {
@@ -36,6 +41,9 @@ fn main() -> ExitCode {
             "prysm-pwcapture: neither PIPEWIRE_RUNTIME_DIR nor XDG_RUNTIME_DIR is set; \
              set XDG_RUNTIME_DIR=/run/user/<uid> of the PipeWire user"
         );
+    }
+    if matches!(cli.command, Command::Capture(_)) {
+        capture::block_stop_signals(); // before pipewire::init and any thread
     }
     pipewire::init();
     let code = match cli.command {
@@ -55,6 +63,7 @@ fn main() -> ExitCode {
                 1
             }
         },
+        Command::Capture(opts) => capture::run(&opts),
     };
     ExitCode::from(code)
 }
