@@ -37,6 +37,9 @@ class FakeEngine:
     def viewer_url(self):
         return "http://10.0.0.2:7770/" if self.running else ""
 
+    def viewer_addresses(self):
+        return [{"label": "Local network", "url": self.viewer_url(), "name_url": ""}] if self.running else []
+
     def stats(self):
         return {"clients": 0}
 
@@ -137,7 +140,7 @@ def test_stop_returns_to_idle(decky):
 def test_status_has_the_fields_the_qam_reads(decky, monkeypatch):
     monkeypatch.setattr(main.DiscordApp, "is_running", staticmethod(lambda: False))
     status = run(make_plugin().get_status())
-    assert set(status) == {"mode", "viewer_url", "discord_running", "discord_ipc"}
+    assert set(status) == {"mode", "viewer_url", "viewer_urls", "discord_running", "discord_ipc"}
 
 
 def test_invalid_setting_is_refused(decky):

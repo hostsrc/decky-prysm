@@ -7,6 +7,7 @@ const POLL_INTERVAL_MS = 3000;
 const INITIAL_STATUS: PrysmStatus = {
   mode: "idle",
   viewer_url: "",
+  viewer_urls: [],
   discord_running: false,
   discord_ipc: false,
 };

@@ -11,9 +11,19 @@ import { callable } from "@decky/api";
 
 export type StreamMode = "discord" | "viewer" | "idle";
 
+/** One way to open the viewer: the local network, Tailscale or NetBird. */
+export interface ViewerAddress {
+  label: string;
+  url: string;
+  /** Same port by DNS name (MagicDNS, NetBird), "" when unknown. */
+  name_url: string;
+}
+
 export interface PrysmStatus {
   mode: StreamMode;
   viewer_url: string;
+  /** Local network first, then Tailscale and NetBird; empty when idle. */
+  viewer_urls: ViewerAddress[];
   discord_running: boolean;
   discord_ipc: boolean;
 }
