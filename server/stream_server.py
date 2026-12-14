@@ -6,8 +6,12 @@ Dead simple. No WebRTC. No PipeWire portal. No Rust.
 Just FFmpeg piping MPEG-TS to an HTTP server.
 """
 
+import http.client
+import json
 import os
+import re
 import signal
+import urllib.parse
 import socket
 import subprocess
 import sys
@@ -25,6 +29,52 @@ QUALITY = "720p30"
 DRM_CARD = "/dev/dri/card0"
 RENDER_NODE = "/dev/dri/renderD128"
 FFMPEG_LOG = "/tmp/prysm/ffmpeg.log"
+
+# --mode webrtc: no FFmpeg here. Serve the multi-stream viewer and relay WHEP
+# (WebRTC signalling) to MediaMTX, so viewers only ever talk to this port.
+MODE = "mpegts"
+MEDIAMTX_API = "http://127.0.0.1:9997"
+MEDIAMTX_WEBRTC = "http://127.0.0.1:8889"
+MULTI_VIEWER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "viewer.html")
+MAX_SDP_BYTES = 64 * 1024
+STREAM_NAME = r"(screen|p[1-8])"  # same names mediamtx.yml accepts
+WHEP_PATH = re.compile(rf"^/whep/{STREAM_NAME}$")
+WHEP_SESSION_LOCATION = re.compile(rf"^/?({STREAM_NAME}/whep/[A-Za-z0-9_-]+)$")
+WHEP_SESSION_PATH = re.compile(rf"^/whep-session/({STREAM_NAME}/whep/[A-Za-z0-9_-]+)$")
+
+
+def mediamtx_request(method, url, body=None, headers=None):
+    """Call MediaMTX on localhost. Returns (status, headers, body); 502 if it is down."""
+    parts = urllib.parse.urlsplit(url)
+    conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
+    try:
+        conn.request(method, parts.path, body=body, headers=headers or {})
+        resp = conn.getresponse()
+        return resp.status, dict(resp.getheaders()), resp.read()
+    except OSError as e:
+        return 502, {}, f"MediaMTX unreachable: {e}".encode()
+    finally:
+        conn.close()
+
+
+def stream_label(name):
+    return "Screen" if name == "screen" else f"Player {name[1:]}"
+
+
+def summarize_paths(items):
+    """MediaMTX /v3/paths/list items → the streams the viewer can show, Screen first."""
+    streams = []
+    for item in items:
+        name = item.get("name", "")
+        if not re.fullmatch(STREAM_NAME, name):
+            continue
+        streams.append({
+            "name": name,
+            "label": stream_label(name),
+            "ready": bool(item.get("ready")),
+            "viewers": len(item.get("readers") or []),
+        })
+    return sorted(streams, key=lambda s: (s["name"] != "screen", s["name"]))
 
 # name: (max output height or None for the screen's own size, fps, bitrate kbps)
 PRESETS = {
@@ -180,12 +230,75 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path == "/stream":
+        if MODE == "webrtc":
+            if self.path == "/api/streams":
+                self.serve_streams()
+            elif self.path in ("/", "/index.html"):
+                self.serve_multi_viewer()
+            else:
+                self.send_json(404, {"error": "not found"})
+        elif self.path == "/stream":
             self.serve_stream()
         elif self.path == "/stats":
             self.serve_stats()
         else:
             self.serve_viewer()
+
+    # ── WebRTC mode: multi-stream viewer + WHEP relay to MediaMTX ──
+
+    def do_POST(self):
+        m = WHEP_PATH.match(self.path)
+        if MODE != "webrtc" or not m:
+            return self.send_json(404, {"error": "not found"})
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > MAX_SDP_BYTES:
+            return self.send_json(400, {"error": "bad offer"})
+        offer = self.rfile.read(length)
+        status, headers, body = mediamtx_request(
+            "POST", f"{MEDIAMTX_WEBRTC}/{m.group(1)}/whep", offer, {"Content-Type": "application/sdp"})
+        extra = {}
+        location = headers.get("Location", "")
+        session = WHEP_SESSION_LOCATION.match(location)
+        if session:  # /<name>/whep/<secret> → our relay path for DELETE
+            extra["Location"] = f"/whep-session/{session.group(1)}"
+        self.send_bytes(status, body, headers.get("Content-Type", "application/sdp"), extra)
+
+    def do_DELETE(self):
+        m = WHEP_SESSION_PATH.match(self.path)
+        if MODE != "webrtc" or not m:
+            return self.send_json(404, {"error": "not found"})
+        status, _, body = mediamtx_request("DELETE", f"{MEDIAMTX_WEBRTC}/{m.group(1)}")
+        self.send_bytes(status, body, "text/plain")
+
+    def serve_multi_viewer(self):
+        try:
+            with open(MULTI_VIEWER_FILE, "rb") as f:
+                body = f.read()
+        except OSError:
+            return self.send_json(500, {"error": "viewer.html missing"})
+        self.send_bytes(200, body, "text/html; charset=utf-8", {"Cache-Control": "no-cache"})
+
+    def serve_streams(self):
+        status, _, body = mediamtx_request("GET", f"{MEDIAMTX_API}/v3/paths/list")
+        if status != 200:
+            return self.send_json(502, {"error": "MediaMTX API unavailable", "streams": []})
+        try:
+            items = json.loads(body).get("items", [])
+        except ValueError:
+            items = []
+        self.send_json(200, {"streams": summarize_paths(items)})
+
+    def send_json(self, status, obj):
+        self.send_bytes(status, json.dumps(obj).encode(), "application/json")
+
+    def send_bytes(self, status, body, content_type, extra_headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
 
     def serve_viewer(self):
         body = VIEWER_HTML.encode()
@@ -310,7 +423,7 @@ def get_ip():
 
 
 def main():
-    global PORT, QUALITY, DRM_CARD, RENDER_NODE
+    global PORT, QUALITY, DRM_CARD, RENDER_NODE, MODE
     for i, a in enumerate(sys.argv[1:], 1):
         if i >= len(sys.argv) - 1:
             break
@@ -322,14 +435,19 @@ def main():
             DRM_CARD = sys.argv[i + 1]
         elif a == "--render":
             RENDER_NODE = sys.argv[i + 1]
+        elif a == "--mode":
+            MODE = sys.argv[i + 1]
 
     ip = get_ip()
-    print(f"[prysm] ▲ Starting on :{PORT} quality={QUALITY} card={DRM_CARD} render={RENDER_NODE}")
-    print(f"[prysm] Viewer: http://{ip}:{PORT}/")
-    print(f"[prysm] Stream: http://{ip}:{PORT}/stream")
-
-    # Start broadcast in background
-    threading.Thread(target=broadcast_loop, daemon=True).start()
+    if MODE == "webrtc":
+        # main.py runs MediaMTX and FFmpeg; this process only serves the viewer.
+        print(f"[prysm] ▲ WebRTC viewer on :{PORT}, MediaMTX at {MEDIAMTX_WEBRTC}")
+        print(f"[prysm] Viewer: http://{ip}:{PORT}/")
+    else:
+        print(f"[prysm] ▲ Starting on :{PORT} quality={QUALITY} card={DRM_CARD} render={RENDER_NODE}")
+        print(f"[prysm] Viewer: http://{ip}:{PORT}/")
+        print(f"[prysm] Stream: http://{ip}:{PORT}/stream")
+        threading.Thread(target=broadcast_loop, daemon=True).start()
 
     # HTTP server (blocks)
     server = ThreadedHTTPServer(("0.0.0.0", PORT), Handler)

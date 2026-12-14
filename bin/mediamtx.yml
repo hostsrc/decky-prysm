@@ -19,5 +19,9 @@ api: yes
 apiAddress: :9997
 
 paths:
+  # Whole display.
   screen:
+    source: publisher
+  # One view per player (PartyDeck), p1..p8. Keep in sync with STREAM_NAME in server/stream_server.py.
+  "~^p[1-8]$":
     source: publisher

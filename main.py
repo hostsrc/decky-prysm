@@ -259,6 +259,7 @@ class StreamEngine:
     def __init__(self) -> None:
         self._proc: Optional[subprocess.Popen] = None
         self._ffmpeg_proc: Optional[subprocess.Popen] = None
+        self._viewer_proc: Optional[subprocess.Popen] = None  # WebRTC mode only
         self._running = False
         self._method = "mpegts"
         self._last_args: Tuple[str, bool, str] = ("720p30", True, "mpegts")
@@ -342,6 +343,13 @@ class StreamEngine:
             self._proc = None
             return self._fail("MediaMTX exited, see /tmp/prysm/mediamtx.log")
 
+        # Viewer on the usual port: multi-stream page + WHEP relay to MediaMTX
+        self._viewer_proc = subprocess.Popen(
+            ["python3", "-u", self._server_script, "--mode", "webrtc", "--port", str(self.MPEGTS_PORT)],
+            env=env, stdout=open("/tmp/prysm/viewer.log", "a"),
+            stderr=subprocess.STDOUT, preexec_fn=os.setsid)
+        decky.logger.info(f"WebRTC viewer started (PID {self._viewer_proc.pid})")
+
         # Start FFmpeg → RTSP
         self._ffmpeg_proc = subprocess.Popen([
             "ffmpeg", "-y", "-nostdin", *encode_args,
@@ -353,6 +361,9 @@ class StreamEngine:
         if self._ffmpeg_proc.poll() is not None:
             self.stop()
             return self._fail("FFmpeg exited, see /tmp/prysm/ffmpeg_rtsp.log")
+        if self._viewer_proc.poll() is not None:
+            self.stop()
+            return self._fail("Viewer exited, see /tmp/prysm/viewer.log")
         self._running = True
         return True
 
@@ -365,7 +376,7 @@ class StreamEngine:
         """
         if not self._running:
             return
-        for name, proc in (("engine", self._proc), ("ffmpeg", self._ffmpeg_proc)):
+        for name, proc in (("engine", self._proc), ("ffmpeg", self._ffmpeg_proc), ("viewer", self._viewer_proc)):
             if proc is not None and proc.poll() is not None:
                 decky.logger.warning(f"{name} exited ({proc.returncode}) - restarting")
                 self.stop()
@@ -373,7 +384,7 @@ class StreamEngine:
                 return
 
     def stop(self) -> None:
-        for proc in [self._ffmpeg_proc, self._proc]:
+        for proc in [self._ffmpeg_proc, self._viewer_proc, self._proc]:
             if proc:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
@@ -385,14 +396,13 @@ class StreamEngine:
                         pass
         self._proc = None
         self._ffmpeg_proc = None
+        self._viewer_proc = None
         self._running = False
         decky.logger.info("Engine stopped")
 
     def get_viewer_url(self) -> str:
-        ip = self._get_local_ip()
-        if self._method == "webrtc":
-            return f"http://{ip}:{self.WEBRTC_PORT}/screen/"
-        return f"http://{ip}:{self.MPEGTS_PORT}/"
+        # Both methods serve their viewer page on the same port.
+        return f"http://{self._get_local_ip()}:{self.MPEGTS_PORT}/"
 
     @staticmethod
     def _get_local_ip() -> str:
@@ -651,12 +661,13 @@ class Plugin:
             data = json.loads(req.read())
 
             if self.engine._method == "webrtc":
-                # Parse MediaMTX API response
+                # MediaMTX API: one item per path (screen, p1..p8). Viewers and
+                # bytes are summed over all streams; "alive" is the screen capture.
                 items = data.get("items", [])
-                screen = items[0] if items else {}
+                screen = next((i for i in items if i.get("name") == "screen"), {})
                 return {
-                    "clients": len(screen.get("readers", [])),
-                    "total_bytes": screen.get("bytesSent", 0),
+                    "clients": sum(len(i.get("readers") or []) for i in items),
+                    "total_bytes": sum(i.get("bytesSent", 0) for i in items),
                     "ffmpeg_alive": screen.get("ready", False),
                     "quality": self.settings.get("viewer_quality", ""),
                     "method": "webrtc",
