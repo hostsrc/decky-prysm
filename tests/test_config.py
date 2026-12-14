@@ -40,3 +40,11 @@ def test_unknown_quality_falls_back_to_720p30():
     args = capture_encode_args("native60", "/dev/dri/card1", "/dev/dri/renderD128")
     assert args[args.index("-device") + 1] == "/dev/dri/card1"
     assert args[args.index("-b:v") + 1] == "30000k"
+
+
+def test_every_preset_passes_frames_through_unpadded():
+    # Without it FFmpeg padded 90 fps kmsgrab to a constant rate on the RTP
+    # output and fell to 0.002x real time on a Steam Deck.
+    for quality in config.PRESETS:
+        args = capture_encode_args(quality, "c", "r")
+        assert args[args.index("-fps_mode") + 1] == "passthrough", quality

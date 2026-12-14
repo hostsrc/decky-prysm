@@ -37,12 +37,21 @@ LOG_DIR = "/tmp/prysm"
 # Quality presets: name → (max output height or None for the screen's own
 # size, frames per second, bitrate in kbit/s). The QAM dropdown in
 # src/components/ViewerPanel.tsx lists the same names.
+#
+# 90 and 120 fps only add new frames on a screen that refreshes that fast
+# (Steam Deck OLED: 90 Hz; a Steam Machine on a 120 Hz TV); on a 60 Hz
+# screen they repeat frames. The Deck's encoder kept up with 120 fps at
+# 1280x800 (2026-12-14).
 PRESETS = {
     "480p30":   (480, 30, 2500),
     "720p30":   (720, 30, 5000),
     "720p60":   (720, 60, 8000),
+    "720p90":   (720, 90, 11000),
+    "720p120":  (720, 120, 14000),
     "1080p30":  (1080, 30, 8000),
     "1080p60":  (1080, 60, 12000),
+    "1080p90":  (1080, 90, 16000),
+    "1080p120": (1080, 120, 20000),
     "1440p60":  (1440, 60, 20000),
     "native60": (None, 60, 30000),
 }
