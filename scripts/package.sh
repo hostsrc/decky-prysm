@@ -3,14 +3,16 @@
 # files ship and where they go; `make dist`, `make deploy` and both GitHub
 # workflows call it.
 #
-#   scripts/package.sh <zip-path> [mediamtx-binary]
+#   scripts/package.sh <zip-path> [mediamtx-binary] [prysm-engine-binary]
 #
 # Run `pnpm build` first (it writes dist/index.js). Without a MediaMTX binary
-# the zip still works, but only for the MPEG-TS method.
+# the zip still works, but only for the MPEG-TS method; without prysm-engine
+# the "Rust (experimental)" WebRTC engine is unavailable.
 set -euo pipefail
 
-ZIP="${1:?usage: $0 <zip-path> [mediamtx-binary]}"
+ZIP="${1:?usage: $0 <zip-path> [mediamtx-binary] [prysm-engine-binary]}"
 MEDIAMTX="${2:-}"
+ENGINE="${3:-}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ZIP_ABS="$(cd "$(dirname "$ZIP")" && pwd)/$(basename "$ZIP")"
 STAGE="$(mktemp -d)"
@@ -31,6 +33,11 @@ if [ -n "$MEDIAMTX" ]; then
     install -m 755 "$MEDIAMTX" "$P/bin/mediamtx"
 else
     echo "warning: no MediaMTX binary given; the WebRTC method will not work" >&2
+fi
+if [ -n "$ENGINE" ]; then
+    install -m 755 "$ENGINE" "$P/bin/prysm-engine"
+else
+    echo "warning: no prysm-engine binary given; the Rust WebRTC engine will not work" >&2
 fi
 
 rm -f "$ZIP_ABS"

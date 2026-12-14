@@ -19,6 +19,14 @@ MEDIAMTX_WEBRTC = "http://127.0.0.1:8889"
 MEDIAMTX_API = "http://127.0.0.1:9997"
 MEDIAMTX_TCP_PORTS = (8554, 8889, 9997)  # RTSP, WebRTC signalling, API
 
+# Rust engine (WebRTC method with webrtc_engine = "rust"); see
+# docs/specs/rust-engine-parity.md. FFmpeg sends RTP for "screen" to
+# RUST_RTP_PORTS["screen"] on localhost; viewers' media uses one UDP port.
+RUST_RTP_PORTS = {"screen": 5004}
+RUST_WEBRTC_UDP_PORT = 18189
+RTP_PACKET_SIZE = 1200  # keeps RTP + SRTP + UDP/IP under a 1500-byte MTU
+WEBRTC_ENGINES = ("mediamtx", "rust")
+
 # "screen" is the whole display; p1..p8 are per-player views (PartyDeck, #1).
 STREAM_NAME = r"(screen|p[1-8])"
 

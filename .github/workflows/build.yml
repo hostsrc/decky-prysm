@@ -61,11 +61,21 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
       - run: google-chrome --version
       - run: tests/e2e/rust_engine.sh
+      # The Python pipeline against the real engine binary (built by the script above)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pytest && python -m pytest tests/test_rust_pipeline.py -o addopts= -v
 
   build:
     runs-on: ubuntu-latest
+    needs: rust  # packages the static prysm-engine it built
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: prysm-engine
+          path: build
 
       - uses: pnpm/action-setup@v4
         with:
@@ -80,7 +90,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: scripts/fetch-mediamtx.sh build/mediamtx
-      - run: scripts/package.sh Prysm-dev.zip build/mediamtx
+      - run: scripts/package.sh Prysm-dev.zip build/mediamtx build/prysm-engine
 
       - uses: actions/upload-artifact@v4
         with:

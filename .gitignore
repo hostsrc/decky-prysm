@@ -34,3 +34,6 @@ target/
 
 # Distribution
 *.zip
+
+# Agent worktrees (local only)
+.claude/worktrees/
