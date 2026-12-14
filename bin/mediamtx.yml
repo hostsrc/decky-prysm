@@ -1,27 +1,46 @@
+# MediaMTX config for the WebRTC method (started by py_modules/prysm/engine.py).
+#
+# Only the WebRTC media port (UDP 18189) is reachable from the network.
+# Viewers load the page and do WebRTC signalling through stream_server.py on
+# :7770, which relays to the WebRTC server here on localhost, and FFmpeg
+# publishes over RTSP on localhost. Nobody else can publish a stream.
 logLevel: info
 logDestinations: [stdout]
 
 rtsp: yes
-rtspAddress: :8554
-rtpAddress: :18100
-rtcpAddress: :18101
+rtspAddress: 127.0.0.1:8554
+rtpAddress: 127.0.0.1:18100
+rtcpAddress: 127.0.0.1:18101
 rtmp: no
 hls: no
 srt: no
 
 webrtc: yes
-webrtcAddress: :8889
+webrtcAddress: 127.0.0.1:8889
 webrtcICEServers2: []
 webrtcLocalUDPAddress: :18189
 webrtcLocalTCPAddress: ""
 
 api: yes
-apiAddress: :9997
+apiAddress: 127.0.0.1:9997
+
+# Every request already comes from this device (FFmpeg, stream_server.py's
+# relay, the plugin). Allow only that, in case an address above is opened up.
+authInternalUsers:
+  - user: any
+    pass:
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+      - action: read
+      - action: playback
+      - action: api
 
 paths:
   # Whole display.
   screen:
     source: publisher
-  # One view per player (PartyDeck), p1..p8. Keep in sync with STREAM_NAME in server/stream_server.py.
+  # One view per player (PartyDeck), p1..p8. Keep in sync with STREAM_NAME in
+  # py_modules/prysm/config.py (tests/test_config.py checks it).
   "~^p[1-8]$":
     source: publisher
