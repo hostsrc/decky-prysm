@@ -5,8 +5,8 @@
 //! payload type to match the negotiated WebRTC session. We just need to
 //! parse FFmpeg's RTP and feed it through — the library handles the rest.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use tokio::sync::{broadcast, Mutex};
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::MediaEngine;
@@ -24,10 +24,10 @@ use webrtc::util::Unmarshal;
 use crate::stats::PipelineStats;
 
 /// H.264 NALU type constants
-const NALU_TYPE_IDR: u8 = 5;   // Instantaneous Decoder Refresh (keyframe)
-const NALU_TYPE_SPS: u8 = 7;   // Sequence Parameter Set
-const NALU_TYPE_PPS: u8 = 8;   // Picture Parameter Set
-const NALU_TYPE_FUA: u8 = 28;  // Fragmentation Unit A
+const NALU_TYPE_IDR: u8 = 5; // Instantaneous Decoder Refresh (keyframe)
+const NALU_TYPE_SPS: u8 = 7; // Sequence Parameter Set
+const NALU_TYPE_PPS: u8 = 8; // Picture Parameter Set
+const NALU_TYPE_FUA: u8 = 28; // Fragmentation Unit A
 
 /// The relay holds the video track and manages peers.
 pub struct Relay {
@@ -56,7 +56,10 @@ fn is_keyframe_packet(payload: &[u8]) -> bool {
 }
 
 impl Relay {
-    pub async fn new(rtp_rx: broadcast::Receiver<Vec<u8>>, stats: Arc<PipelineStats>) -> anyhow::Result<Self> {
+    pub async fn new(
+        rtp_rx: broadcast::Receiver<Vec<u8>>,
+        stats: Arc<PipelineStats>,
+    ) -> anyhow::Result<Self> {
         // Create a video track — use High Profile to match h264_vaapi output
         // Profile 42001f = Baseline, 4d001f = Main, 640028 = High Level 4.0
         let video_track = Arc::new(TrackLocalStaticRTP::new(
@@ -64,7 +67,9 @@ impl Relay {
                 mime_type: "video/H264".to_string(),
                 clock_rate: 90000,
                 channels: 0,
-                sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640028".to_string(),
+                sdp_fmtp_line:
+                    "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640028"
+                        .to_string(),
                 rtcp_feedback: vec![
                     // Allow browser to request keyframes via PLI/FIR
                     webrtc::rtp_transceiver::RTCPFeedback {
@@ -99,15 +104,14 @@ impl Relay {
                         let pkt_len = packet.len();
 
                         // Parse RTP packet
-                        let rtp_packet = match webrtc::rtp::packet::Packet::unmarshal(
-                            &mut packet.as_slice(),
-                        ) {
-                            Ok(p) => p,
-                            Err(e) => {
-                                tracing::debug!("RTP unmarshal error: {e}");
-                                continue;
-                            }
-                        };
+                        let rtp_packet =
+                            match webrtc::rtp::packet::Packet::unmarshal(&mut packet.as_slice()) {
+                                Ok(p) => p,
+                                Err(e) => {
+                                    tracing::debug!("RTP unmarshal error: {e}");
+                                    continue;
+                                }
+                            };
 
                         // Diagnostic: log first 5 packets and keyframes
                         let count = diag.fetch_add(1, Ordering::Relaxed);
@@ -126,7 +130,7 @@ impl Relay {
                         // Detect keyframes for logging
                         if is_keyframe_packet(&rtp_packet.payload) {
                             let kf = kf_count.fetch_add(1, Ordering::Relaxed);
-                            if kf < 10 || kf % 30 == 0 {
+                            if kf < 10 || kf.is_multiple_of(30) {
                                 tracing::info!(
                                     "Keyframe #{kf} detected (seq={}, ts={})",
                                     rtp_packet.header.sequence_number,
@@ -184,7 +188,9 @@ impl Relay {
                     mime_type: "video/H264".to_string(),
                     clock_rate: 90000,
                     channels: 0,
-                    sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640028".to_string(),
+                    sdp_fmtp_line:
+                        "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640028"
+                            .to_string(),
                     rtcp_feedback: vec![
                         webrtc::rtp_transceiver::RTCPFeedback {
                             typ: "nack".to_string(),
@@ -225,7 +231,6 @@ impl Relay {
         let pc = Arc::new(api.new_peer_connection(config).await?);
 
         // Log ICE and connection state changes
-        let pc_for_ice = pc.clone();
         pc.on_ice_connection_state_change(Box::new(move |state| {
             tracing::info!("ICE state: {state}");
             Box::pin(async {})
@@ -281,7 +286,10 @@ impl Relay {
         self.stats.whep_offers.inc();
         self.stats.webrtc_peers_total.inc();
 
-        tracing::info!("New WebRTC viewer connected (total peers: {})", self.stats.webrtc_peers_total.get());
+        tracing::info!(
+            "New WebRTC viewer connected (total peers: {})",
+            self.stats.webrtc_peers_total.get()
+        );
         Ok(local_desc.sdp)
     }
 }

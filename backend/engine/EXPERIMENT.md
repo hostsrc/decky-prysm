@@ -56,7 +56,7 @@ In run A the browser also reported two track events, `video streams=1` then
 ## Run it yourself
 
 ```bash
-cd future/prysm-engine && cargo build
+cd backend && cargo build
 PRYSM_TEST_SOURCE=1 PRYSM_RTP_PKT_SIZE=1200 ./target/debug/prysm-engine --port 7801
 # open http://localhost:7801/ in a browser
 ```

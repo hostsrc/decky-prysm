@@ -30,12 +30,42 @@ pub struct QualityPreset {
 impl QualityPreset {
     pub fn from_name(name: &str) -> Self {
         match name {
-            "480p30" => Self { width: 854, height: 480, fps: 30, bitrate_kbps: 2500 },
-            "720p30" => Self { width: 1280, height: 720, fps: 30, bitrate_kbps: 5000 },
-            "720p60" => Self { width: 1280, height: 720, fps: 60, bitrate_kbps: 8000 },
-            "1080p30" => Self { width: 1920, height: 1080, fps: 30, bitrate_kbps: 8000 },
-            "1080p60" => Self { width: 1920, height: 1080, fps: 60, bitrate_kbps: 12000 },
-            _ => Self { width: 1280, height: 720, fps: 30, bitrate_kbps: 5000 },
+            "480p30" => Self {
+                width: 854,
+                height: 480,
+                fps: 30,
+                bitrate_kbps: 2500,
+            },
+            "720p30" => Self {
+                width: 1280,
+                height: 720,
+                fps: 30,
+                bitrate_kbps: 5000,
+            },
+            "720p60" => Self {
+                width: 1280,
+                height: 720,
+                fps: 60,
+                bitrate_kbps: 8000,
+            },
+            "1080p30" => Self {
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                bitrate_kbps: 8000,
+            },
+            "1080p60" => Self {
+                width: 1920,
+                height: 1080,
+                fps: 60,
+                bitrate_kbps: 12000,
+            },
+            _ => Self {
+                width: 1280,
+                height: 720,
+                fps: 30,
+                bitrate_kbps: 5000,
+            },
         }
     }
 }
@@ -55,43 +85,67 @@ fn build_ffmpeg_cmd(preset: &QualityPreset, _audio: bool) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "ffmpeg".into(),
         "-y".into(),
-        "-fflags".into(), "nobuffer".into(),
-        "-flags".into(), "low_delay".into(),
+        "-fflags".into(),
+        "nobuffer".into(),
+        "-flags".into(),
+        "low_delay".into(),
     ];
 
     if env_flag("PRYSM_TEST_SOURCE") {
         // Same shape of stream as h264_vaapi (H.264 High, no B-frames, 1 s GOP)
         args.extend([
             "-re".into(),
-            "-f".into(), "lavfi".into(),
-            "-i".into(), format!("testsrc2=size={}x{}:rate={}", preset.width, preset.height, preset.fps),
-            "-c:v".into(), "libx264".into(),
-            "-profile:v".into(), "high".into(),
-            "-preset".into(), "ultrafast".into(),
-            "-tune".into(), "zerolatency".into(),
-            "-pix_fmt".into(), "yuv420p".into(),
+            "-f".into(),
+            "lavfi".into(),
+            "-i".into(),
+            format!(
+                "testsrc2=size={}x{}:rate={}",
+                preset.width, preset.height, preset.fps
+            ),
+            "-c:v".into(),
+            "libx264".into(),
+            "-profile:v".into(),
+            "high".into(),
+            "-preset".into(),
+            "ultrafast".into(),
+            "-tune".into(),
+            "zerolatency".into(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
         ]);
     } else {
         // Video input: KMS/DRM, encode with VAAPI H.264
         args.extend([
-            "-device".into(), "/dev/dri/card0".into(),
-            "-framerate".into(), preset.fps.to_string(),
-            "-f".into(), "kmsgrab".into(),
-            "-i".into(), "-".into(),
-            "-vaapi_device".into(), "/dev/dri/renderD128".into(),
-            "-vf".into(), format!(
+            "-device".into(),
+            "/dev/dri/card0".into(),
+            "-framerate".into(),
+            preset.fps.to_string(),
+            "-f".into(),
+            "kmsgrab".into(),
+            "-i".into(),
+            "-".into(),
+            "-vaapi_device".into(),
+            "/dev/dri/renderD128".into(),
+            "-vf".into(),
+            format!(
                 "hwmap=derive_device=vaapi,scale_vaapi=w={}:h={}:format=nv12",
                 preset.width, preset.height
             ),
-            "-c:v".into(), "h264_vaapi".into(),
+            "-c:v".into(),
+            "h264_vaapi".into(),
         ]);
     }
     args.extend([
-        "-b:v".into(), format!("{}k", preset.bitrate_kbps),
-        "-maxrate".into(), format!("{}k", preset.bitrate_kbps),
-        "-bufsize".into(), format!("{}k", preset.bitrate_kbps / 2),
-        "-g".into(), preset.fps.to_string(),
-        "-bf".into(), "0".into(),
+        "-b:v".into(),
+        format!("{}k", preset.bitrate_kbps),
+        "-maxrate".into(),
+        format!("{}k", preset.bitrate_kbps),
+        "-bufsize".into(),
+        format!("{}k", preset.bitrate_kbps / 2),
+        "-g".into(),
+        preset.fps.to_string(),
+        "-bf".into(),
+        "0".into(),
     ]);
     if env_flag("PRYSM_INBAND_PARAMS") {
         args.extend(["-bsf:v".into(), "dump_extra=freq=keyframe".into()]);
@@ -103,9 +157,12 @@ fn build_ffmpeg_cmd(preset: &QualityPreset, _audio: bool) -> Vec<String> {
         Err(_) => format!("rtp://127.0.0.1:{RTP_RECV_PORT}"),
     };
     args.extend([
-        "-f".into(), "rtp".into(),
-        "-flush_packets".into(), "1".into(),
-        "-sdp_file".into(), "/tmp/prysm/stream.sdp".into(),
+        "-f".into(),
+        "rtp".into(),
+        "-flush_packets".into(),
+        "1".into(),
+        "-sdp_file".into(),
+        "/tmp/prysm/stream.sdp".into(),
         url,
     ]);
 

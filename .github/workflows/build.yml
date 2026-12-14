@@ -16,6 +16,36 @@ jobs:
       - run: pip install pytest
       - run: python -m pytest
 
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release --target x86_64-unknown-linux-musl
+      - name: Static binary and its size
+        run: |
+          bin=target/x86_64-unknown-linux-musl/release/prysm-engine
+          file "$bin"
+          file "$bin" | grep -Eq 'statically linked|static-pie linked' || { echo "not statically linked"; exit 1; }
+          ls -l "$bin" | awk '{printf "prysm-engine: %.1f MB\n", $5/1048576}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prysm-engine
+          path: backend/target/x86_64-unknown-linux-musl/release/prysm-engine
+
   build:
     runs-on: ubuntu-latest
     steps:

@@ -47,7 +47,11 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let args = Args::parse();
-    tracing::info!("Prysm Engine starting — port={} quality={}", args.port, args.quality);
+    tracing::info!(
+        "Prysm Engine starting — port={} quality={}",
+        args.port,
+        args.quality
+    );
 
     // Pipeline stats — shared across all components
     let stats = stats::PipelineStats::new();
@@ -59,10 +63,17 @@ async fn main() -> anyhow::Result<()> {
 
     // Parse quality preset
     let preset = capture::QualityPreset::from_name(&args.quality);
-    tracing::info!("Preset: {}x{} @ {}fps, {}kbps", preset.width, preset.height, preset.fps, preset.bitrate_kbps);
+    tracing::info!(
+        "Preset: {}x{} @ {}fps, {}kbps",
+        preset.width,
+        preset.height,
+        preset.fps,
+        preset.bitrate_kbps
+    );
 
     // Start the capture supervisor (spawns FFmpeg, auto-restarts on failure)
-    let (rtp_rx, capture_handle) = capture::start_capture_supervisor(preset, !args.no_audio, stats.clone()).await?;
+    let (rtp_rx, capture_handle) =
+        capture::start_capture_supervisor(preset, !args.no_audio, stats.clone()).await?;
 
     // Start the WebRTC relay (reads RTP, fans out to WebRTC peers)
     let relay = webrtc_relay::Relay::new(rtp_rx, stats.clone()).await?;

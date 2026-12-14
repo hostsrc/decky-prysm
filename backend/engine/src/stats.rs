@@ -5,19 +5,27 @@
 //!
 //! Exposes stats via /stats JSON endpoint and periodic log output.
 
+use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
-use serde::Serialize;
 use tokio::sync::RwLock;
 
 /// Atomic counter helper
 pub struct Counter(AtomicU64);
 impl Counter {
-    pub const fn new() -> Self { Self(AtomicU64::new(0)) }
-    pub fn inc(&self) { self.0.fetch_add(1, Ordering::Relaxed); }
-    pub fn add(&self, n: u64) { self.0.fetch_add(n, Ordering::Relaxed); }
-    pub fn get(&self) -> u64 { self.0.load(Ordering::Relaxed) }
+    pub const fn new() -> Self {
+        Self(AtomicU64::new(0))
+    }
+    pub fn inc(&self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+    pub fn add(&self, n: u64) {
+        self.0.fetch_add(n, Ordering::Relaxed);
+    }
+    pub fn get(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 /// All pipeline stats — updated atomically from multiple tasks
