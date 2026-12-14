@@ -22,6 +22,7 @@ export interface PrysmStatus {
 export interface PrysmSettings {
   stream_method: "mpegts" | "webrtc";
   webrtc_engine: "mediamtx" | "rust";
+  per_player_streams: boolean;
   viewer_quality: string;
   preferred_client: "vesktop" | "discord";
 }
@@ -37,6 +38,7 @@ export interface StreamStats {
   clients: number;
   total_bytes: number;
   capture_alive: boolean;
+  players?: number; // Rust engine with per-player streams
   quality: string;
   method: string;
 }
@@ -47,7 +49,7 @@ export interface StreamStats {
 
 export const getStatus = callable<[], PrysmStatus>("get_status");
 export const getSettings = callable<[], PrysmSettings>("get_settings");
-export const setSetting = callable<[keyof PrysmSettings, string], void>("set_setting");
+export const setSetting = callable<[keyof PrysmSettings, string | boolean], void>("set_setting");
 
 // Streaming to browsers
 export const viewerStart = callable<[], ActionResult>("viewer_start");

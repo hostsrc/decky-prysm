@@ -94,12 +94,16 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    needs: rust  # packages the static prysm-engine it built
+    needs: [rust, pwcapture]  # packages the binaries they built
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: prysm-engine
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: prysm-pwcapture
           path: build
 
       - uses: pnpm/action-setup@v4
@@ -115,7 +119,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: scripts/fetch-mediamtx.sh build/mediamtx
-      - run: scripts/package.sh Prysm-dev.zip build/mediamtx build/prysm-engine
+      - run: scripts/package.sh Prysm-dev.zip build/mediamtx build/prysm-engine build/prysm-pwcapture
 
       - uses: actions/upload-artifact@v4
         with:
