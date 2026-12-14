@@ -62,7 +62,7 @@ def test_start_uses_saved_settings_and_reports_the_url(decky):
         return plugin, await plugin.viewer_start()
     plugin, result = run(scenario())
     assert result == {"success": True, "url": "http://10.0.0.2:7770/"}
-    assert plugin.engine.calls == [("start", "720p60", "webrtc", "mediamtx", False)]
+    assert plugin.engine.calls == [("start", "720p60", "webrtc", "rust", False)]
     assert plugin.mode == "viewer" and ("mode_changed", "viewer") in decky.emitted
 
 

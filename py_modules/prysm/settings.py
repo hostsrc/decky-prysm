@@ -10,12 +10,13 @@ import json
 import logging
 from pathlib import Path
 
-from .config import DEFAULT_QUALITY, PRESETS, STREAM_METHODS, WEBRTC_ENGINES
+from .config import DEFAULT_QUALITY, DEFAULT_WEBRTC_ENGINE, PRESETS, STREAM_METHODS, WEBRTC_ENGINES
 
 # key → (default, allowed values)
 SCHEMA: dict[str, tuple[object, tuple[object, ...]]] = {
     "stream_method": ("mpegts", STREAM_METHODS),
-    "webrtc_engine": ("mediamtx", WEBRTC_ENGINES),  # "rust" is experimental until tested on a Deck
+    # MediaMTX is the fallback engine; a saved choice is kept. docs/STREAMING.md
+    "webrtc_engine": (DEFAULT_WEBRTC_ENGINE, WEBRTC_ENGINES),
     # One stream per PartyDeck player (p1..p8); Rust engine only. docs/specs/native-pipewire-capture.md
     "per_player_streams": (False, (False, True)),
     "viewer_quality": (DEFAULT_QUALITY, tuple(PRESETS)),

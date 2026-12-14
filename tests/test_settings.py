@@ -7,7 +7,7 @@ from prysm.settings import Settings
 
 def test_defaults_when_no_file(tmp_path, logger):
     assert Settings(str(tmp_path), logger).all() == {
-        "stream_method": "mpegts", "webrtc_engine": "mediamtx", "per_player_streams": False,
+        "stream_method": "mpegts", "webrtc_engine": "rust", "per_player_streams": False,
         "viewer_quality": "720p60", "preferred_client": "vesktop"}
 
 
@@ -34,7 +34,7 @@ def test_old_file_keeps_valid_values_and_drops_the_rest(tmp_path, logger):
     (tmp_path / "prysm.json").write_text(json.dumps({
         "stream_method": "webrtc", "viewer_quality": "999p", "viewer_password": "x", "audio_enabled": True}))
     assert Settings(str(tmp_path), logger).all() == {
-        "stream_method": "webrtc", "webrtc_engine": "mediamtx", "per_player_streams": False,
+        "stream_method": "webrtc", "webrtc_engine": "rust", "per_player_streams": False,
         "viewer_quality": "720p60", "preferred_client": "vesktop"}
 
 

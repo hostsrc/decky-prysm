@@ -31,6 +31,13 @@ def test_qam_quality_dropdown_lists_every_preset():
     assert re.findall(r'data: "([^"]+)"', block) == list(config.PRESETS)
 
 
+def test_qam_engine_dropdown_lists_every_engine_default_first():
+    tsx = (ROOT / "src" / "components" / "ViewerPanel.tsx").read_text()
+    block = tsx[tsx.index("ENGINE_OPTIONS = ["):tsx.index("];", tsx.index("ENGINE_OPTIONS = ["))]
+    assert re.findall(r'data: "([^"]+)"', block) == list(config.WEBRTC_ENGINES)
+    assert config.WEBRTC_ENGINES[0] == config.DEFAULT_WEBRTC_ENGINE == "rust"
+
+
 def test_scale_keeps_aspect_and_never_upscales():
     assert scale_filter(720) == r"hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=min(ih\,720):format=nv12"
     assert scale_filter(None) == "hwmap=derive_device=vaapi,scale_vaapi=format=nv12"

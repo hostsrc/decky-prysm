@@ -12,7 +12,8 @@ move the streaming engine to Rust, then stream **each PartyDeck player separatel
 
 1. On a Steam Deck, the WebRTC method with the Rust engine plays on a phone and a laptop over Wi-Fi for 10 minutes,
    and survives opening the QAM (format change). Owner-checked (R4).
-2. MediaMTX is gone from the zip, and CI builds, tests and packages the Rust binaries (R1, R5).
+2. CI builds, tests and packages the Rust binaries (R1). Rust is the default WebRTC engine; MediaMTX stays in the zip as
+   a fallback users can pick, explained in [STREAMING.md](STREAMING.md) (R5; owner decision 2026-12-14).
 3. In a 2-player PartyDeck session, each phone shows its own player at the game's resolution (R11).
 
 ## Decisions (owner)
@@ -25,6 +26,7 @@ move the streaming engine to Rust, then stream **each PartyDeck player separatel
 | Repo history | Rust build output purged from all history; backup bundle kept outside the repo (2026-12-14) |
 | Platforms | Steam Deck tested; Steam Machine and Bazzite "expected to work, not tested" (#3, #4) (2026-12-14) |
 | Merging | Rebase-merge, linear history; release by tagging `v<package.json version>` (2026-12-14) |
+| WebRTC engine default | Rust is the default WebRTC engine. MediaMTX stays in the zip as a fallback users can select, with a user guide ([STREAMING.md](STREAMING.md)); it is no longer planned for removal (2026-12-14) |
 | Rust specs | [rust-engine-parity](specs/rust-engine-parity.md) and [native-pipewire-capture](specs/native-pipewire-capture.md) approved, with their §10 defaults; build them to the end, stopping only at owner steps (2026-12-14) |
 
 ## Release tracker: Rust engine and per-player streams
@@ -36,8 +38,8 @@ Status: ✅ done · 🔄 an agent is working on it · ⏳ next · 🙋 needs the
 | R1 | Rust engine moves to `backend/`; CI runs fmt, clippy, tests and a static musl build | [rust-engine-parity §7](specs/rust-engine-parity.md) | ✅ #11: static-pie musl binary 5.2 MB |
 | R2 | Engine: multi-stream registry, the same HTTP API as today, sessions with cleanup, no STUN, one UDP port; CI browser e2e | [rust-engine-parity §7](specs/rust-engine-parity.md) | ✅ 17 Rust tests; e2e: screen + p1 decode, 0 lost, DELETE frees the session |
 | R3 | Python: `webrtc_engine` setting and QAM "Engine" dropdown; FFmpeg sends RTP to Rust; binary in the zip | [rust-engine-parity §7](specs/rust-engine-parity.md) | ✅ 60 tests incl. the real engine with FFmpeg and recovery; zip carries `bin/prysm-engine` |
-| R4 | Deck test of both engines, phone and laptop over Wi-Fi | [rust-engine-parity §7](specs/rust-engine-parity.md) | 🙋 |
-| R5 | Rust becomes the default; MediaMTX removed (after R4) | [rust-engine-parity §7](specs/rust-engine-parity.md) | ⏳ |
+| R4 | Deck test of both engines, phone and laptop over Wi-Fi | [rust-engine-parity §7](specs/rust-engine-parity.md) | 🙋 Laptop over Wi-Fi passed on a Deck OLED through the plugin (2026-12-14): both engines 0 lost at 60 and 90 fps after #17. Phones, Safari, QAM format change and a real game: #22 |
+| R5 | Rust becomes the default WebRTC engine; MediaMTX stays as a selectable fallback (owner, 2026-12-14) | [rust-engine-parity §7](specs/rust-engine-parity.md) | ✅ default switched, guide in [STREAMING.md](STREAMING.md); saved choices kept |
 | R6 | Run `research/partydeck_probe.sh --long` in Game Mode with 2 PartyDeck players; gate for R7–R11 | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | 🙋 |
 | R7 | `prysm-pwcapture list`: find gamescope nodes as root; CI with a headless PipeWire | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ✅ built ahead of R6 (owner: build to the end); Ubuntu 24.04, needs GLIBC_2.34 + libpipewire-0.3; finds a test source in CI. Gamescope nodes unverified until R6 |
 | R8 | Helper capture: NV12 negotiation, frame pacing, raw output | [native-pipewire-capture §7](specs/native-pipewire-capture.md) | ✅ 24 unit tests; 30 fps source → 58/60 frames in 2 s, static source → 30.0 fps by repeats. Known: judder when source and output rates match (clock drift) |

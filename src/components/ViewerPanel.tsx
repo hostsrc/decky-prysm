@@ -43,10 +43,11 @@ const METHOD_OPTIONS = [
   { data: "webrtc", label: "WebRTC (~200ms)" },
 ];
 
-// Which program serves WebRTC (docs/specs/rust-engine-parity.md).
+// Which program serves WebRTC. Rust is the default; MediaMTX is the fallback
+// (docs/STREAMING.md explains when to pick which).
 const ENGINE_OPTIONS = [
-  { data: "mediamtx", label: "MediaMTX" },
-  { data: "rust", label: "Rust (experimental)" },
+  { data: "rust", label: "Rust (default)" },
+  { data: "mediamtx", label: "MediaMTX (fallback)" },
 ];
 
 function formatBytes(bytes: number): string {
@@ -187,7 +188,7 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
               <DropdownItem
                 label="Engine"
                 rgOptions={ENGINE_OPTIONS}
-                selectedOption={settings.webrtc_engine ?? "mediamtx"}
+                selectedOption={settings.webrtc_engine ?? "rust"}
                 onChange={async (opt: { data: string; label: string }) => {
                   await setSetting("webrtc_engine", opt.data);
                   onSettingsRefresh();
