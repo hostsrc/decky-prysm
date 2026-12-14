@@ -194,6 +194,11 @@ def test_mpegts_player_script_is_served_locally(free_port):
         server.server_close()
 
 
+def test_mpegts_broadcaster_asks_for_1s_keyframes():
+    cmd = stream_server.Broadcaster("720p60", "c", "r").cmd
+    assert cmd[cmd.index("-g") + 1] == "60"
+
+
 def test_viewer_pages_load_no_scripts_from_the_internet():
     for page in ("mpegts_viewer.html", "viewer.html"):
         html = (ROOT / "server" / page).read_text()

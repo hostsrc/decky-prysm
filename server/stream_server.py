@@ -62,7 +62,7 @@ class Broadcaster:
     def __init__(self, quality: str, card: str, render: str) -> None:
         self.cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-            *capture_encode_args(quality, card, render),
+            *capture_encode_args(quality, card, render, keyframe_s=1),  # mpegts.js needs 1 s
             "-f", "mpegts", "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1",
             "pipe:1",
         ]
