@@ -2,9 +2,10 @@
 
 import re
 
+import pytest
 from conftest import ROOT
 from prysm import config
-from prysm.capture import capture_encode_args, scale_filter
+from prysm.capture import capture_encode_args, h264_level, scale_filter
 
 
 def test_mediamtx_accepts_exactly_the_stream_names():
@@ -35,11 +36,35 @@ def test_scale_keeps_aspect_and_never_upscales():
     assert scale_filter(None) == "hwmap=derive_device=vaapi,scale_vaapi=format=nv12"
 
 
-def test_unknown_quality_falls_back_to_720p30():
-    assert capture_encode_args("bogus", "c", "r") == capture_encode_args("720p30", "c", "r")
+def test_unknown_quality_falls_back_to_the_default():
+    assert config.DEFAULT_QUALITY == "720p60"
+    assert capture_encode_args("bogus", "c", "r") == capture_encode_args("720p60", "c", "r")
     args = capture_encode_args("native60", "/dev/dri/card1", "/dev/dri/renderD128")
     assert args[args.index("-device") + 1] == "/dev/dri/card1"
-    assert args[args.index("-b:v") + 1] == "30000k"
+    assert args[args.index("-b:v") + 1] == "40000k"
+
+
+def test_rate_control_is_variable_with_headroom_and_2s_keyframes():
+    # VMAF on CS2 gameplay at 8 Mbit/s: worst 5% of frames 72 with constant
+    # bitrate and a 0.5 s buffer, 86 with this.
+    args = capture_encode_args("720p60", "c", "r")
+    opt = lambda k: args[args.index(k) + 1]
+    assert (opt("-rc_mode"), opt("-b:v"), opt("-maxrate"), opt("-bufsize")) == ("VBR", "12000k", "18000k", "12000k")
+    assert (opt("-g"), opt("-bf"), opt("-quality"), opt("-profile:v")) == ("120", "0", "2", "high")
+
+
+@pytest.mark.parametrize("height, fps, level", [
+    (720, 60, "4.2"), (720, 120, "4.2"), (1080, 60, "4.2"), (1080, 90, "5.1"),
+    (1080, 120, "5.1"), (1440, 60, "5.1"), (None, 60, "5.2"), (480, 30, "4.2"),
+])
+def test_h264_level_is_the_lowest_that_fits(height, fps, level):
+    assert h264_level(height, fps) == level
+
+
+def test_every_preset_gets_a_valid_level():
+    for quality, (height, fps, _) in config.PRESETS.items():
+        args = capture_encode_args(quality, "c", "r")
+        assert args[args.index("-level") + 1] in {"4.2", "5.1", "5.2"}, quality
 
 
 def test_every_preset_passes_frames_through_unpadded():
