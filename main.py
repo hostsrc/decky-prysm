@@ -11,6 +11,7 @@ import asyncio
 import glob
 import json
 import os
+import shutil
 import signal
 import socket
 import struct
@@ -18,7 +19,7 @@ import subprocess
 import time
 from enum import Enum
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 import decky
 
@@ -37,6 +38,48 @@ IPC_SOCKET_PATHS = [
 
 VIEWER_PORT = 7770
 SIGNALING_PORT = 7771
+
+
+DEFAULT_DRM_CARD = "/dev/dri/card0"
+DEFAULT_RENDER_NODE = "/dev/dri/renderD128"
+
+
+def _read_text(path: str) -> str:
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def detect_drm_devices(sysfs: str = "/sys/class/drm", dev: str = "/dev/dri") -> Tuple[str, str]:
+    """Pick the DRM card that drives the display and its matching render node.
+
+    card0 is not always the GPU: with simpledrm (Bazzite, newer SteamOS and
+    other Fedora/Arch kernels) the AMD GPU is often card1. kmsgrab needs the
+    card that scans out the screen, and VAAPI needs that same GPU's render node.
+
+    PRYSM_DRM_CARD / PRYSM_RENDER_NODE override the detection.
+    """
+    best: Optional[Tuple[int, str, str]] = None
+    for card_path in sorted(glob.glob(os.path.join(sysfs, "card[0-9]*"))):
+        name = os.path.basename(card_path)
+        if "-" in name:  # connector entry such as card1-eDP-1
+            continue
+        renders = sorted(glob.glob(os.path.join(card_path, "device", "drm", "renderD*")))
+        if not renders:  # display-only device (simpledrm) cannot encode
+            continue
+        connected = any(
+            _read_text(os.path.join(c, "status")) == "connected"
+            for c in glob.glob(os.path.join(sysfs, f"{name}-*"))
+        )
+        driver = os.path.basename(os.path.realpath(os.path.join(card_path, "device", "driver")))
+        score = (2 if connected else 0) + (1 if driver == "amdgpu" else 0)
+        if best is None or score > best[0]:
+            best = (score, os.path.join(dev, name), os.path.join(dev, os.path.basename(renders[0])))
+
+    card, render = (best[1], best[2]) if best else (DEFAULT_DRM_CARD, DEFAULT_RENDER_NODE)
+    return os.environ.get("PRYSM_DRM_CARD", card), os.environ.get("PRYSM_RENDER_NODE", render)
 
 
 class StreamMode(str, Enum):
@@ -208,6 +251,8 @@ class StreamEngine:
         self._ffmpeg_proc: Optional[subprocess.Popen] = None
         self._running = False
         self._method = "mpegts"
+        self._last_args: Tuple[str, bool, str] = ("720p30", True, "mpegts")
+        self.last_error = ""
         plugin_dir = Path(decky.DECKY_PLUGIN_DIR)
         self._server_script = str(plugin_dir / "server/stream_server.py")
         self.MEDIAMTX_BIN = str(plugin_dir / "bin" / "mediamtx")
@@ -229,40 +274,50 @@ class StreamEngine:
             return True
 
         self._method = method
+        self._last_args = (quality, audio, method)
+        self.last_error = ""
         os.makedirs("/tmp/prysm", exist_ok=True)
         env = os.environ.copy()
         env["XDG_RUNTIME_DIR"] = "/run/user/1000"
 
+        if shutil.which("ffmpeg") is None:
+            return self._fail("ffmpeg not found on this system")
+        card, render = detect_drm_devices()
+        decky.logger.info(f"Capture device {card}, encoder {render}")
+
         try:
             if method == "webrtc":
-                return self._start_webrtc(quality, env)
+                return self._start_webrtc(quality, env, card, render)
             else:
-                return self._start_mpegts(quality, env)
+                return self._start_mpegts(quality, env, card, render)
         except Exception as e:
-            decky.logger.error(f"Failed to start: {e}")
-            return False
+            return self._fail(f"Failed to start: {e}")
 
-    def _start_mpegts(self, quality: str, env: dict) -> bool:
+    def _fail(self, message: str) -> bool:
+        decky.logger.error(message)
+        self.last_error = message
+        return False
+
+    def _start_mpegts(self, quality: str, env: dict, card: str, render: str) -> bool:
         if not os.path.isfile(self._server_script):
-            decky.logger.error(f"Not found: {self._server_script}")
-            return False
-        cmd = ["python3", "-u", self._server_script, "--port", str(self.MPEGTS_PORT), "--quality", quality]
+            return self._fail(f"Stream server not found: {self._server_script}")
+        cmd = ["python3", "-u", self._server_script, "--port", str(self.MPEGTS_PORT), "--quality", quality,
+               "--card", card, "--render", render]
         self._proc = subprocess.Popen(cmd, env=env, stdout=open("/tmp/prysm/server.log", "a"),
                                       stderr=subprocess.STDOUT, preexec_fn=os.setsid)
         self._running = True
         decky.logger.info(f"MPEG-TS started (PID {self._proc.pid})")
         time.sleep(3)
         if self._proc.poll() is not None:
-            decky.logger.error(f"MPEG-TS died (exit {self._proc.returncode})")
+            rc = self._proc.returncode
             self._proc = None
             self._running = False
-            return False
+            return self._fail(f"Stream server exited ({rc}), see /tmp/prysm/server.log")
         return True
 
-    def _start_webrtc(self, quality: str, env: dict) -> bool:
+    def _start_webrtc(self, quality: str, env: dict, card: str, render: str) -> bool:
         if not os.path.isfile(self.MEDIAMTX_BIN):
-            decky.logger.error(f"MediaMTX not found: {self.MEDIAMTX_BIN}")
-            return False
+            return self._fail(f"MediaMTX not found: {self.MEDIAMTX_BIN}")
         os.chmod(self.MEDIAMTX_BIN, 0o755)
         presets = {"480p30": (854,480,30,2500), "720p30": (1280,720,30,5000),
                    "720p60": (1280,720,60,8000), "1080p30": (1920,1080,30,8000),
@@ -277,15 +332,14 @@ class StreamEngine:
         decky.logger.info(f"MediaMTX started (PID {self._proc.pid})")
         time.sleep(2)
         if self._proc.poll() is not None:
-            decky.logger.error("MediaMTX died")
             self._proc = None
-            return False
+            return self._fail("MediaMTX exited, see /tmp/prysm/mediamtx.log")
 
         # Start FFmpeg → RTSP
         self._ffmpeg_proc = subprocess.Popen([
             "ffmpeg", "-y", "-nostdin", "-fflags", "nobuffer", "-flags", "low_delay",
-            "-device", "/dev/dri/card0", "-framerate", str(fps), "-f", "kmsgrab", "-i", "-",
-            "-vaapi_device", "/dev/dri/renderD128",
+            "-device", card, "-framerate", str(fps), "-f", "kmsgrab", "-i", "-",
+            "-vaapi_device", render,
             "-vf", f"hwmap=derive_device=vaapi,scale_vaapi=w={w}:h={h}:format=nv12",
             "-c:v", "h264_vaapi", "-b:v", f"{br}k", "-maxrate", f"{br}k",
             "-bufsize", f"{br//2}k", "-g", str(fps), "-bf", "0",
@@ -295,23 +349,26 @@ class StreamEngine:
         decky.logger.info(f"FFmpeg RTSP started (PID {self._ffmpeg_proc.pid})")
         time.sleep(2)
         if self._ffmpeg_proc.poll() is not None:
-            decky.logger.error("FFmpeg RTSP died")
             self.stop()
-            return False
+            return self._fail("FFmpeg exited, see /tmp/prysm/ffmpeg_rtsp.log")
         self._running = True
         return True
 
     def check_and_restart(self) -> None:
-        """Check if engine died and restart it."""
+        """Restart the engine with the same settings if any of its processes died.
+
+        In MPEG-TS mode stream_server.py restarts FFmpeg itself. In WebRTC mode
+        FFmpeg is our own child, and it exits whenever Gamescope changes the
+        framebuffer format, so it has to be watched here too.
+        """
         if not self._running:
             return
-        if self._proc is not None and self._proc.poll() is not None:
-            decky.logger.warning(f"Engine exited ({self._proc.returncode}) - restarting")
-            self._proc = None
-            self._running = False
-            # The engine manages FFmpeg restarts internally,
-            # so if the engine itself dies, just restart it.
-            self.start()
+        for name, proc in (("engine", self._proc), ("ffmpeg", self._ffmpeg_proc)):
+            if proc is not None and proc.poll() is not None:
+                decky.logger.warning(f"{name} exited ({proc.returncode}) - restarting")
+                self.stop()
+                self.start(*self._last_args)
+                return
 
     def stop(self) -> None:
         for proc in [self._ffmpeg_proc, self._proc]:
@@ -555,7 +612,7 @@ class Plugin:
         method = self.settings.get("stream_method", "mpegts")
 
         if not self.engine.start(quality, audio, method):
-            return {"success": False, "error": "Failed to start stream engine"}
+            return {"success": False, "error": self.engine.last_error or "Failed to start stream engine"}
 
         self.current_mode = StreamMode.VIEWER
         url = self.engine.get_viewer_url()
@@ -624,7 +681,7 @@ class Plugin:
 
     async def get_network_info(self) -> dict:
         """Get local network info for viewer URL display."""
-        ip = ViewerServer._get_local_ip()
+        ip = StreamEngine._get_local_ip()
         return {
             "ip": ip,
             "viewer_port": VIEWER_PORT,

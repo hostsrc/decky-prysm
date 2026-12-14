@@ -28,7 +28,7 @@ pnpm build 2>&1 | tail -1
 echo "→ Deploying files..."
 ssh "$DECK_USER@$DECK_HOST" "mkdir -p $PLUGIN_DIR"
 scp -q main.py plugin.json package.json "$DECK_USER@$DECK_HOST:$PLUGIN_DIR/"
-scp -qr dist assets defaults "$DECK_USER@$DECK_HOST:$PLUGIN_DIR/"
+scp -qr dist assets defaults server bin "$DECK_USER@$DECK_HOST:$PLUGIN_DIR/"
 
 # Restart
 echo "→ Restarting Decky Loader..."

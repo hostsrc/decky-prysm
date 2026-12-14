@@ -22,6 +22,9 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
 
 PORT = 7770
 QUALITY = "720p30"
+DRM_CARD = "/dev/dri/card0"
+RENDER_NODE = "/dev/dri/renderD128"
+FFMPEG_LOG = "/tmp/prysm/ffmpeg.log"
 
 PRESETS = {
     "480p30":  (854, 480, 30, 2500),
@@ -211,13 +214,13 @@ class Handler(BaseHTTPRequestHandler):
 def start_ffmpeg(quality):
     w, h, fps, br = PRESETS.get(quality, PRESETS["720p30"])
     cmd = [
-        "ffmpeg", "-y",
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
         "-fflags", "nobuffer",
         "-flags", "low_delay",
-        "-device", "/dev/dri/card0",
+        "-device", DRM_CARD,
         "-framerate", str(fps),
         "-f", "kmsgrab", "-i", "-",
-        "-vaapi_device", "/dev/dri/renderD128",
+        "-vaapi_device", RENDER_NODE,
         "-vf", f"hwmap=derive_device=vaapi,scale_vaapi=w={w}:h={h}:format=nv12",
         "-c:v", "h264_vaapi",
         "-b:v", f"{br}k", "-maxrate", f"{br}k",
@@ -229,12 +232,15 @@ def start_ffmpeg(quality):
         "pipe:1",
     ]
     print(f"[ffmpeg] {' '.join(cmd)}")
-    return subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        env={**os.environ, "XDG_RUNTIME_DIR": "/run/user/1000"},
-    )
+    os.makedirs(os.path.dirname(FFMPEG_LOG), exist_ok=True)
+    with open(FFMPEG_LOG, "a") as log:  # Popen keeps its own copy of the fd
+        return subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=log,
+            env={**os.environ, "XDG_RUNTIME_DIR": "/run/user/1000"},
+        )
 
 
 def broadcast_loop():
@@ -242,6 +248,7 @@ def broadcast_loop():
     restart_count = 0
 
     while True:
+        started = time.monotonic()
         ffmpeg_proc = start_ffmpeg(QUALITY)
         print(f"[ffmpeg] Started PID={ffmpeg_proc.pid}")
 
@@ -260,7 +267,10 @@ def broadcast_loop():
         rc = ffmpeg_proc.wait()
         restart_count += 1
         print(f"[ffmpeg] Exited ({rc}), restart #{restart_count}")
-        time.sleep(0.5)
+        # A quick restart recovers from Gamescope changing the framebuffer
+        # format. If FFmpeg cannot start at all (wrong device, no VAAPI H.264),
+        # back off instead of spinning and filling the log in /tmp (RAM).
+        time.sleep(0.5 if time.monotonic() - started > 5 else 5)
 
 
 def get_ip():
@@ -275,15 +285,21 @@ def get_ip():
 
 
 def main():
-    global PORT, QUALITY
+    global PORT, QUALITY, DRM_CARD, RENDER_NODE
     for i, a in enumerate(sys.argv[1:], 1):
-        if a == "--port" and i < len(sys.argv) - 1:
+        if i >= len(sys.argv) - 1:
+            break
+        if a == "--port":
             PORT = int(sys.argv[i + 1])
-        if a == "--quality" and i < len(sys.argv) - 1:
+        elif a == "--quality":
             QUALITY = sys.argv[i + 1]
+        elif a == "--card":
+            DRM_CARD = sys.argv[i + 1]
+        elif a == "--render":
+            RENDER_NODE = sys.argv[i + 1]
 
     ip = get_ip()
-    print(f"[prysm] ▲ Starting on :{PORT} quality={QUALITY}")
+    print(f"[prysm] ▲ Starting on :{PORT} quality={QUALITY} card={DRM_CARD} render={RENDER_NODE}")
     print(f"[prysm] Viewer: http://{ip}:{PORT}/")
     print(f"[prysm] Stream: http://{ip}:{PORT}/stream")
 
