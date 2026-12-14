@@ -31,5 +31,8 @@ clap = { version = "4", features = ["derive"] }
 # Session ids
 rand = "0.9"
 
+# Socket options (SO_RCVBUFFORCE for the RTP inputs)
+libc = "0.2"
+
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
