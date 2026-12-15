@@ -67,8 +67,14 @@ AUDIO_SOURCE = "@DEFAULT_MONITOR@"
 
 
 def audio_input_args() -> list[str]:
-    """The device's sound as FFmpeg's second input, in 10 ms fragments (low delay)."""
-    return ["-thread_queue_size", "1024", "-f", "pulse", "-fragment_size", "1920", "-i", AUDIO_SOURCE]
+    """The device's sound as FFmpeg's second input, in 10 ms fragments (low delay).
+
+    -isync 0 syncs its timestamps to the screen input. Without it, FFmpeg's
+    scheduler paced the whole pipeline to the live audio and the video fell
+    from 57 to 11 fps on a Steam Deck (FFmpeg 8.1, 2026-12-15).
+    """
+    return ["-thread_queue_size", "1024", "-isync", "0",
+            "-f", "pulse", "-fragment_size", "1920", "-i", AUDIO_SOURCE]
 
 
 def audio_output_args(codec: str) -> list[str]:

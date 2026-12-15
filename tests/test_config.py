@@ -77,6 +77,8 @@ def test_sound_input_comes_right_after_the_screen_input():
     screen = args.index("kmsgrab")
     pulse = args.index("pulse")
     assert args[pulse - 1] == "-f" and args[pulse + 3:pulse + 5] == ["-i", "@DEFAULT_MONITOR@"]
+    # synced to input 0, or the live audio throttles the video to ~11 fps
+    assert args[args.index("-isync") + 1] == "0" and args.index("-isync") < pulse
     assert screen < pulse < args.index("-vaapi_device") < args.index("-c:v")
     assert "pulse" not in capture_encode_args("720p60", "c", "r")
 
