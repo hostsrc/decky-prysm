@@ -92,8 +92,16 @@ dbg.innerHTML=lines.join('<br>');
 
 setInterval(updateStats,1000);
 
+// The stream ends whenever the device restarts it (a quality change, or
+// recovery): rebuild the player then, and whenever no frame arrives for 4 s.
+let lastFrames=0,stalledSince=Date.now(),reconnecting=false;
+function reconnect(why){
+if(reconnecting)return;reconnecting=true;
+st.textContent='Reconnecting...';dot.className='d off';console.warn('mpegts reconnect:',why);
+setTimeout(()=>{reconnecting=false;go()},1000)}
 function go(){
 if(!mpegts.getFeatureList().mseLivePlayback){st.textContent='MSE not supported';return}
+if(player){try{player.pause();player.unload();player.detachMediaElement();player.destroy()}catch(e){}player=null}
 player=mpegts.createPlayer({type:'mpegts',isLive:true,url:location.origin+'/stream'},{
 enableWorker:true,liveBufferLatencyChasing:true,
 liveBufferLatencyMaxLatency:1.5,liveBufferLatencyMinRemain:0.5,
@@ -102,13 +110,18 @@ liveSyncPlaybackRate:1.08,enableStashBuffer:false,stashInitialSize:384,
 autoCleanupSourceBuffer:true,autoCleanupMaxBackwardDuration:1,
 autoCleanupMinBackwardDuration:0.5});
 player.attachMediaElement(v);player.load();
-v.addEventListener('canplay',()=>{v.play().catch(()=>{v.muted=true;v.play().catch(()=>{})});st.textContent='Live';dot.className='d on'});
-player.on(mpegts.Events.ERROR,(e,d)=>{
-st.textContent='Reconnecting...';dot.className='d off';
-console.error('mpegts error:',e,d);
-setTimeout(()=>{player.unload();player.load()},2000)});
+stalledSince=Date.now();
+player.on(mpegts.Events.ERROR,(e,d)=>{console.error('mpegts error:',e,d);reconnect('error')});
+player.on(mpegts.Events.LOADING_COMPLETE,()=>reconnect('stream ended'));
 player.on(mpegts.Events.STATISTICS_INFO,(s)=>{bytesRecv=s.totalBytes||0});
 }
+v.addEventListener('canplay',()=>{v.play().catch(()=>{v.muted=true;v.play().catch(()=>{})});st.textContent='Live';dot.className='d on'});
+setInterval(()=>{
+const q=v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():null;
+const frames=q?q.totalVideoFrames:Math.floor(v.currentTime*60);
+if(frames!==lastFrames){lastFrames=frames;stalledSince=Date.now();return}
+if(Date.now()-stalledSince>4000){stalledSince=Date.now();reconnect('no frames for 4 s')}
+},1000);
 go();
 v.addEventListener('click',()=>{v.muted=!v.muted});
 </script></body></html>
