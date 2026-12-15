@@ -70,6 +70,25 @@ def test_rate_control_is_variable_with_headroom_and_2s_keyframes():
     assert (opt("-g"), opt("-bf"), opt("-quality"), opt("-profile:v")) == ("120", "0", "2", "high")
 
 
+def test_sound_input_comes_right_after_the_screen_input():
+    # FFmpeg applies options before an -i to that input: the sound input must
+    # follow the screen's -i, before any encoder (output) option.
+    args = capture_encode_args("720p60", "c", "r", audio=True)
+    screen = args.index("kmsgrab")
+    pulse = args.index("pulse")
+    assert args[pulse - 1] == "-f" and args[pulse + 3:pulse + 5] == ["-i", "@DEFAULT_MONITOR@"]
+    assert screen < pulse < args.index("-vaapi_device") < args.index("-c:v")
+    assert "pulse" not in capture_encode_args("720p60", "c", "r")
+
+
+def test_sound_codecs():
+    from prysm.capture import audio_output_args
+    opus = audio_output_args("libopus")
+    assert opus[:4] == ["-c:a", "libopus", "-application", "lowdelay"]
+    assert opus[opus.index("-b:a") + 1] == f"{config.AUDIO_KBPS}k"
+    assert audio_output_args("aac")[:2] == ["-c:a", "aac"]
+
+
 def test_mpegts_gets_1s_keyframes_webrtc_2s():
     # 2 s keyframes made mpegts.js play a 60 fps stream at 30 fps in Chrome.
     opt = lambda args, k: args[args.index(k) + 1]

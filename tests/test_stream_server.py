@@ -199,6 +199,35 @@ def test_mpegts_broadcaster_asks_for_1s_keyframes():
     assert cmd[cmd.index("-g") + 1] == "60"
 
 
+def test_mpegts_with_sound_maps_aac():
+    cmd = stream_server.Broadcaster("720p60", "c", "r", audio=True).cmd
+    assert cmd[cmd.index("-c:a") + 1] == "aac"
+    assert ["-map", "0:v", "-map", "1:a"] == cmd[cmd.index("-map"):cmd.index("-map") + 4]
+    assert "-c:a" not in stream_server.Broadcaster("720p60", "c", "r").cmd
+
+
+def test_audio_flag_reaches_the_broadcaster():
+    assert stream_server.parse_args(["--audio"]).audio is True
+    assert stream_server.parse_args([]).audio is False
+
+
+def test_clean_viewer_link_works_in_both_modes(free_port):
+    # "/?clean" (the OBS link) must reach the viewer page, not a 404.
+    server = serve(stream_server.PrysmServer(free_port, "webrtc"))
+    try:
+        status, _, body = request(free_port, "GET", "/?clean")
+        assert status == 200 and b"<!DOCTYPE html>" in body
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_viewer_pages_have_a_clean_mode():
+    for page in ("viewer.html", "mpegts_viewer.html"):
+        html = (ROOT / "server" / page).read_text()
+        assert "body.clean" in html and 'has("clean")' in html.replace("'", '"'), page
+
+
 def test_viewer_pages_load_no_scripts_from_the_internet():
     for page in ("mpegts_viewer.html", "viewer.html"):
         html = (ROOT / "server" / page).read_text()

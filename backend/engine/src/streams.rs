@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use tokio::net::UdpSocket;
 use tokio::task::JoinHandle;
-use webrtc::api::media_engine::MIME_TYPE_H264;
+use webrtc::api::media_engine::{MIME_TYPE_H264, MIME_TYPE_OPUS};
 use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
 use webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP;
 use webrtc::track::track_local::TrackLocalWriter;
@@ -64,10 +64,37 @@ pub fn track_codec() -> RTCRtpCodecCapability {
     }
 }
 
+/// Opus as FFmpeg's libopus sends it: 48 kHz stereo. The payload type is
+/// rewritten per viewer, like video.
+pub fn audio_codec() -> RTCRtpCodecCapability {
+    RTCRtpCodecCapability {
+        mime_type: MIME_TYPE_OPUS.to_string(),
+        clock_rate: 48000,
+        channels: 2,
+        sdp_fmtp_line: "minptime=10;useinbandfec=1".to_string(),
+        rtcp_feedback: vec![],
+    }
+}
+
+/// A stream's sound: Opus RTP on its own localhost port. Only `screen` has
+/// one (the device has one audio output; per-player streams are video only).
+pub struct AudioIn {
+    pub port: u16,
+    pub track: Arc<TrackLocalStaticRTP>,
+    bytes: AtomicU64,
+}
+
+impl AudioIn {
+    pub fn bytes(&self) -> u64 {
+        self.bytes.load(Ordering::Relaxed)
+    }
+}
+
 pub struct Stream {
     pub name: String,
     pub port: u16,
     pub track: Arc<TrackLocalStaticRTP>,
+    pub audio: Option<AudioIn>,
     last_packet: Mutex<Option<Instant>>,
     bytes: AtomicU64,
 }
@@ -82,9 +109,35 @@ impl Stream {
                 name.to_string(),
                 format!("prysm-{name}"),
             )),
+            audio: None,
             last_packet: Mutex::new(None),
             bytes: AtomicU64::new(0),
         }
+    }
+
+    /// A stream with sound on `audio_port`. Both tracks share the stream id
+    /// `prysm-{name}`, so the browser plays them as one, in sync.
+    pub fn with_audio(name: &str, port: u16, audio_port: u16) -> Self {
+        let mut stream = Self::new(name, port);
+        stream.audio = Some(AudioIn {
+            port: audio_port,
+            track: Arc::new(TrackLocalStaticRTP::new(
+                audio_codec(),
+                format!("{name}-audio"),
+                format!("prysm-{name}"),
+            )),
+            bytes: AtomicU64::new(0),
+        });
+        stream
+    }
+
+    /// Every track a viewer of this stream receives: video, then audio.
+    pub fn tracks(&self) -> Vec<Arc<TrackLocalStaticRTP>> {
+        let mut tracks = vec![self.track.clone()];
+        if let Some(audio) = &self.audio {
+            tracks.push(audio.track.clone());
+        }
+        tracks
     }
 
     /// Records `len` bytes of RTP received at `at` (callers pass `Instant::now()`;
@@ -129,11 +182,30 @@ fn order(a: &Stream, b: &Stream) -> std::cmp::Ordering {
 
 impl StreamRegistry {
     pub fn new(specs: &[(String, u16)]) -> anyhow::Result<Self> {
+        Self::with_audio(specs, &[])
+    }
+
+    /// Like `new`, with sound for the streams named in `audio` (name, port).
+    pub fn with_audio(specs: &[(String, u16)], audio: &[(String, u16)]) -> anyhow::Result<Self> {
+        for (name, port) in audio {
+            anyhow::ensure!(
+                specs.iter().any(|(n, _)| n == name),
+                "--audio {name}: no such --stream"
+            );
+            anyhow::ensure!(
+                *port == 0 || !specs.iter().any(|(_, p)| p == port),
+                "--audio {name}: UDP port {port} is a video port"
+            );
+        }
         let reg = Self {
             entries: RwLock::new(Vec::new()),
         };
         for (name, port) in specs {
-            reg.insert(Arc::new(Stream::new(name, *port)), None)?;
+            let stream = match audio.iter().find(|(n, _)| n == name) {
+                Some((_, audio_port)) => Stream::with_audio(name, *port, *audio_port),
+                None => Stream::new(name, *port),
+            };
+            reg.insert(Arc::new(stream), None)?;
         }
         Ok(reg)
     }
@@ -217,7 +289,12 @@ pub const INGEST_RECV_BUFFER: usize = 4 * 1024 * 1024;
 /// Binds the stream's RTP port on localhost only, so nobody on the LAN can
 /// inject video, with a receive buffer big enough for a keyframe burst.
 pub async fn bind_ingest(stream: &Stream) -> std::io::Result<UdpSocket> {
-    let sock = std::net::UdpSocket::bind(("127.0.0.1", stream.port))?;
+    bind_port(&stream.name, stream.port).await
+}
+
+/// `bind_ingest` for any localhost port (`what` names it in warnings).
+pub async fn bind_port(what: &str, port: u16) -> std::io::Result<UdpSocket> {
+    let sock = std::net::UdpSocket::bind(("127.0.0.1", port))?;
     sock.set_nonblocking(true)?;
     let sock = UdpSocket::from_std(sock)?;
     let got = grow_recv_buffer(&sock, INGEST_RECV_BUFFER);
@@ -225,7 +302,7 @@ pub async fn bind_ingest(stream: &Stream) -> std::io::Result<UdpSocket> {
         tracing::warn!(
             "{}: RTP receive buffer is {} KiB, below the {} KiB asked for; keyframes \
              may be lost. Run as root or raise net.core.rmem_max.",
-            stream.name,
+            what,
             got / 1024,
             INGEST_RECV_BUFFER / 1024
         );
@@ -285,13 +362,36 @@ fn set_int_sockopt(sock: &UdpSocket, opt: libc::c_int, value: libc::c_int) -> bo
 /// Reads RTP from `sock` and writes it to the stream's track, which fans it
 /// out to every viewer (rewriting SSRC and payload type per viewer).
 pub async fn run_ingest(stream: Arc<Stream>, sock: UdpSocket) {
+    let s = stream.clone();
+    ingest_loop(&stream.name, &stream.track, sock, move |n| {
+        s.record_packet(n, Instant::now())
+    })
+    .await
+}
+
+/// `run_ingest` for the stream's sound. Does nothing for a stream without one.
+pub async fn run_audio_ingest(stream: Arc<Stream>, sock: UdpSocket) {
+    let Some(audio) = &stream.audio else { return };
+    let what = format!("{} audio", stream.name);
+    ingest_loop(&what, &audio.track, sock, |n| {
+        audio.bytes.fetch_add(n as u64, Ordering::Relaxed);
+    })
+    .await
+}
+
+async fn ingest_loop(
+    what: &str,
+    track: &TrackLocalStaticRTP,
+    sock: UdpSocket,
+    mut on_packet: impl FnMut(usize),
+) {
     let mut buf = vec![0u8; 65536];
     let mut first = true;
     loop {
         let n = match sock.recv(&mut buf).await {
             Ok(n) => n,
             Err(e) => {
-                tracing::warn!("{}: RTP recv error: {e}", stream.name);
+                tracing::warn!("{what}: RTP recv error: {e}");
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             }
@@ -299,22 +399,21 @@ pub async fn run_ingest(stream: Arc<Stream>, sock: UdpSocket) {
         let packet = match webrtc::rtp::packet::Packet::unmarshal(&mut &buf[..n]) {
             Ok(p) => p,
             Err(e) => {
-                tracing::debug!("{}: not RTP ({n} bytes): {e}", stream.name);
+                tracing::debug!("{what}: not RTP ({n} bytes): {e}");
                 continue;
             }
         };
-        stream.record_packet(n, Instant::now());
+        on_packet(n);
         if first {
             tracing::info!(
-                "{}: first RTP packet (pt={}, ssrc={})",
-                stream.name,
+                "{what}: first RTP packet (pt={}, ssrc={})",
                 packet.header.payload_type,
                 packet.header.ssrc
             );
             first = false;
         }
-        if let Err(e) = stream.track.write_rtp(&packet).await {
-            tracing::debug!("{}: track write error: {e}", stream.name);
+        if let Err(e) = track.write_rtp(&packet).await {
+            tracing::debug!("{what}: track write error: {e}");
         }
     }
 }
@@ -468,5 +567,42 @@ mod tests {
         assert_eq!(reg.get("p1").unwrap().name, p1.name);
         let names: Vec<_> = reg.list().iter().map(|s| s.name.clone()).collect();
         assert_eq!(names, ["screen", "p1", "p3"]);
+    }
+
+    #[test]
+    fn audio_goes_with_an_existing_stream_on_its_own_port() {
+        let specs = [("screen".to_string(), 5004), ("p1".to_string(), 5006)];
+        let reg = StreamRegistry::with_audio(&specs, &[("screen".to_string(), 5002)]).unwrap();
+        let screen = reg.get("screen").unwrap();
+        assert_eq!(screen.audio.as_ref().map(|a| a.port), Some(5002));
+        assert_eq!(screen.tracks().len(), 2);
+        assert_eq!(screen.tracks()[1].stream_id(), "prysm-screen"); // played in sync with video
+        assert!(reg.get("p1").unwrap().audio.is_none());
+        assert_eq!(reg.get("p1").unwrap().tracks().len(), 1);
+
+        let unknown = StreamRegistry::with_audio(&specs, &[("p3".to_string(), 5002)]);
+        assert!(unknown.is_err());
+        let clash = StreamRegistry::with_audio(&specs, &[("screen".to_string(), 5006)]);
+        assert!(clash.is_err());
+    }
+
+    #[tokio::test]
+    async fn audio_ingest_counts_its_own_bytes() {
+        let stream = Arc::new(Stream::with_audio("screen", 0, 0));
+        let sock = bind_port("screen audio", 0).await.unwrap();
+        let addr = sock.local_addr().unwrap();
+        tokio::spawn(run_audio_ingest(stream.clone(), sock));
+        let tx = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        // RTP v2, pt 111, seq 1, ts 0, ssrc 2, 3-byte Opus payload
+        let rtp = [0x80, 111, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0xf8, 0xff, 0xfe];
+        tx.send_to(&rtp, addr).await.unwrap();
+        for _ in 0..100 {
+            if stream.audio.as_ref().unwrap().bytes() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(stream.audio.as_ref().unwrap().bytes(), rtp.len() as u64);
+        assert_eq!(stream.bytes(), 0, "audio does not count as video");
     }
 }

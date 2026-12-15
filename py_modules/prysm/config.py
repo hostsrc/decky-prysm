@@ -25,6 +25,9 @@ MEDIAMTX_TCP_PORTS = (8554, 8889, 9997)  # RTSP, WebRTC signalling, API
 RUST_RTP_PORTS = {"screen": 5004}
 RUST_WEBRTC_UDP_PORT = 18189
 RUST_PLAYER_BASE_PORT = 5006  # player n's RTP port: base + 2*(n-1); per-player streams only
+RUST_AUDIO_PORT = 5002  # the screen's sound, Opus RTP (RTCP on 5003)
+# Sound (the "audio" setting): Opus for WebRTC, AAC for MPEG-TS, both 48 kHz stereo.
+AUDIO_KBPS = 128
 RTP_PACKET_SIZE = 1200  # keeps RTP + SRTP + UDP/IP under a 1500-byte MTU
 WEBRTC_ENGINES = ("rust", "mediamtx")
 # Rust is the default since 2026-12-14 (Deck-tested: 0 lost at 60 and 90 fps,

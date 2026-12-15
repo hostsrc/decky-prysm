@@ -35,13 +35,34 @@ struct Engine {
 }
 
 async fn engine(max_sessions: usize, expiry: Duration) -> Engine {
-    let registry = Arc::new(StreamRegistry::new(&[("screen".to_string(), 0)]).unwrap());
+    engine_with(max_sessions, expiry, false).await.0
+}
+
+/// With `audio`, the screen also has sound; returns the audio RTP address too.
+async fn engine_with(
+    max_sessions: usize,
+    expiry: Duration,
+    audio: bool,
+) -> (Engine, Option<std::net::SocketAddr>) {
+    let specs = [("screen".to_string(), 0)];
+    let audio_specs = if audio {
+        vec![("screen".to_string(), 0)]
+    } else {
+        vec![]
+    };
+    let registry = Arc::new(StreamRegistry::with_audio(&specs, &audio_specs).unwrap());
     let screen = registry.get("screen").unwrap().clone();
     let sock = streams::bind_ingest(&screen).await.unwrap();
     let rtp_in = sock.local_addr().unwrap();
+    let mut audio_in = None;
+    if audio {
+        let asock = streams::bind_port("screen audio", 0).await.unwrap();
+        audio_in = Some(asock.local_addr().unwrap());
+        tokio::spawn(streams::run_audio_ingest(screen.clone(), asock));
+    }
     tokio::spawn(streams::run_ingest(screen, sock));
     let (api, _) = rtc::build_api(0).await.unwrap();
-    Engine {
+    let engine = Engine {
         state: Arc::new(AppState {
             streams: registry,
             sessions: Sessions::new(max_sessions, expiry),
@@ -49,7 +70,8 @@ async fn engine(max_sessions: usize, expiry: Duration) -> Engine {
             viewer: PathBuf::new(),
         }),
         rtp_in,
-    }
+    };
+    (engine, audio_in)
 }
 
 async fn call(
@@ -164,7 +186,12 @@ async fn offer_connects_receives_rtp_and_delete_frees_the_session() {
         answer.contains("m=video") && answer.contains("H264"),
         "{answer}"
     );
-    assert!(answer.contains("m=audio 0 "), "audio rejected: {answer}");
+    // No sound on this stream: the audio section announces no track.
+    let audio_section = &answer[answer.find("m=audio").expect("audio section")..];
+    assert!(
+        !audio_section.contains("a=msid"),
+        "no audio track: {answer}"
+    );
     assert_eq!(screen_viewers(state).await, 1);
 
     // Cap of 1: a second offer is refused while the first lives.
@@ -265,4 +292,87 @@ async fn a_removed_stream_closes_its_sessions() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _, _) = call(state, "DELETE", &location.unwrap(), String::new()).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+fn opus_packet(seq: u16) -> Vec<u8> {
+    let mut p = vec![0x80, 111];
+    p.extend_from_slice(&seq.to_be_bytes());
+    p.extend_from_slice(&(seq as u32 * 960).to_be_bytes());
+    p.extend_from_slice(&0x5678u32.to_be_bytes());
+    p.extend_from_slice(&[0xf8, 0xff, 0xfe]); // an Opus frame
+    p
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_with_sound_sends_opus_in_the_same_stream_as_video() {
+    let (engine, audio_in) = engine_with(2, Duration::from_secs(30), true).await;
+    let audio_in = audio_in.unwrap();
+    let state = &engine.state;
+    let (pc, offer) = viewer().await;
+
+    let (connected_tx, mut connected) = mpsc::channel(1);
+    pc.on_peer_connection_state_change(Box::new(move |s| {
+        let tx = connected_tx.clone();
+        Box::pin(async move {
+            if s == RTCPeerConnectionState::Connected {
+                let _ = tx.try_send(());
+            }
+        })
+    }));
+    let (track_tx, mut got_audio) = mpsc::channel(1);
+    pc.on_track(Box::new(move |track, _, _| {
+        let tx = track_tx.clone();
+        Box::pin(async move {
+            if track.kind() != RTPCodecType::Audio {
+                return;
+            }
+            if let Ok((pkt, _)) = track.read_rtp().await {
+                let codec = track.codec().capability.mime_type.to_lowercase();
+                let _ = tx.try_send((track.id(), track.stream_id(), codec, pkt.payload.len()));
+            }
+        })
+    }));
+
+    let (status, _, answer) = call(state, "POST", "/whep/screen", offer).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    assert!(answer.to_lowercase().contains("opus/48000/2"), "{answer}");
+    let audio_section = &answer[answer.find("m=audio").expect("audio section")..];
+    assert!(
+        audio_section.contains("a=msid:prysm-screen screen-audio"),
+        "{answer}"
+    );
+    let (_, _, list) = call(state, "GET", "/api/streams", String::new()).await;
+    assert!(list.contains("\"audio\":true"), "{list}");
+
+    pc.set_remote_description(RTCSessionDescription::answer(answer).unwrap())
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(15), connected.recv())
+        .await
+        .expect("viewer connected");
+
+    let tx = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let received = tokio::time::timeout(Duration::from_secs(10), async {
+        let mut seq = 0u16;
+        loop {
+            tx.send_to(&opus_packet(seq), audio_in).await.unwrap();
+            seq += 1;
+            tokio::select! {
+                got = got_audio.recv() => return got.unwrap(),
+                _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+            }
+        }
+    })
+    .await
+    .expect("viewer got Opus RTP");
+    assert_eq!(
+        (
+            received.0.as_str(),
+            received.1.as_str(),
+            received.2.as_str()
+        ),
+        ("screen-audio", "prysm-screen", "audio/opus")
+    );
+    assert_eq!(received.3, 3);
+    pc.close().await.unwrap();
 }

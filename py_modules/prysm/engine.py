@@ -28,7 +28,7 @@ import urllib.request
 from typing import Callable
 
 from . import config, network
-from .capture import capture_encode_args
+from .capture import audio_output_args, capture_encode_args
 from .devices import detect_drm_devices
 
 READY_TIMEOUT_S = 5
@@ -133,8 +133,9 @@ class Pipeline:
     method = ""
 
     def __init__(self, plugin_dir: str, quality: str, card: str, render: str, env: dict[str, str],
-                 per_player: bool = False) -> None:
+                 per_player: bool = False, audio: bool = False) -> None:
         self.per_player = per_player  # Rust engine only: one stream per PartyDeck player
+        self.audio = audio  # the device's sound on the screen stream
         self.server_script = os.path.join(plugin_dir, "server", "stream_server.py")
         self.plugin_dir = plugin_dir
         self.quality = quality
@@ -186,7 +187,8 @@ class MpegtsPipeline(Pipeline):
         ensure_ports_free([config.VIEWER_PORT])
         self.server = ManagedProcess(
             "Stream server",
-            self._python_server("--quality", self.quality, "--card", self.card, "--render", self.render),
+            self._python_server("--quality", self.quality, "--card", self.card, "--render", self.render,
+                                *(["--audio"] if self.audio else [])),
             "server.log", self.env,
         )
         self.processes = [self.server]
@@ -222,7 +224,8 @@ class WebRtcPipeline(Pipeline):
         self.ffmpeg = ManagedProcess(
             "FFmpeg",
             ["ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "warning",
-             *capture_encode_args(self.quality, self.card, self.render),
+             *capture_encode_args(self.quality, self.card, self.render, audio=self.audio),
+             *(["-map", "0:v", "-map", "1:a", *audio_output_args("libopus")] if self.audio else []),
              "-f", "rtsp", "-rtsp_transport", "tcp", f"{config.MEDIAMTX_RTSP}/screen"],
             "ffmpeg_rtsp.log", self.env,
         )
@@ -276,6 +279,8 @@ class RustWebRtcPipeline(Pipeline):
                "--viewer", os.path.join(self.plugin_dir, "server", "viewer.html"),
                "--stream", f"screen={rtp_port}",
                "--webrtc-udp-port", str(config.RUST_WEBRTC_UDP_PORT)]
+        if self.audio:
+            cmd += ["--audio", f"screen={config.RUST_AUDIO_PORT}"]
         if self.per_player:
             helper = os.path.join(self.plugin_dir, "bin", "prysm-pwcapture")
             if not os.path.isfile(helper):
@@ -287,10 +292,15 @@ class RustWebRtcPipeline(Pipeline):
         self.ffmpeg = ManagedProcess(
             "FFmpeg",
             ["ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "warning",
-             *capture_encode_args(self.quality, self.card, self.render),
+             *capture_encode_args(self.quality, self.card, self.render, audio=self.audio),
+             *(["-map", "0:v"] if self.audio else []),
              # SPS/PPS before every keyframe: a viewer joining mid-stream can decode
              "-bsf:v", "dump_extra=freq=keyframe",
-             "-f", "rtp", f"rtp://127.0.0.1:{rtp_port}?pkt_size={config.RTP_PACKET_SIZE}"],
+             "-f", "rtp", f"rtp://127.0.0.1:{rtp_port}?pkt_size={config.RTP_PACKET_SIZE}",
+             # RTP carries one track per output: the sound goes to its own port.
+             *(["-map", "1:a", *audio_output_args("libopus"), "-f", "rtp",
+                f"rtp://127.0.0.1:{config.RUST_AUDIO_PORT}?pkt_size={config.RTP_PACKET_SIZE}"]
+               if self.audio else [])],
             "ffmpeg_webrtc.log", self.env,
         )
         self.processes = [self.engine, self.ffmpeg]
@@ -345,6 +355,7 @@ class StreamEngine:
         self._method = ""
         self._webrtc_engine = config.DEFAULT_WEBRTC_ENGINE
         self._per_player = False
+        self._audio = False
         self.last_error = ""
 
     @property
@@ -352,7 +363,7 @@ class StreamEngine:
         return self._pipeline is not None
 
     def start(self, quality: str, method: str, webrtc_engine: str = config.DEFAULT_WEBRTC_ENGINE,
-              per_player: bool = False) -> None:
+              per_player: bool = False, audio: bool = False) -> None:
         """Start streaming. Raises StartError; nothing is left running when it does."""
         if self._pipeline:
             return
@@ -361,9 +372,15 @@ class StreamEngine:
             raise StartError("ffmpeg not found on this system")
         card, render = detect_drm_devices()
         self._log.info(f"Starting {method} ({webrtc_engine}) {quality}: capture {card}, encoder {render}")
-        env = {**os.environ, "XDG_RUNTIME_DIR": config.user_runtime_dir()}
+        runtime = config.user_runtime_dir()
+        pulse = os.path.join(runtime, "pulse", "native")
+        env = {**os.environ, "XDG_RUNTIME_DIR": runtime, "PULSE_SERVER": f"unix:{pulse}"}
+        if audio and not os.path.exists(pulse):
+            self._log.warning(f"No sound server at {pulse}: streaming video only")
+            audio = False
         pipeline = pipeline_class(method, webrtc_engine)(
-            self._plugin_dir, quality, card, render, env, per_player=per_player and webrtc_engine == "rust")
+            self._plugin_dir, quality, card, render, env, per_player=per_player and webrtc_engine == "rust",
+            audio=audio)
         try:
             pipeline.start()
         except StartError:
@@ -373,7 +390,7 @@ class StreamEngine:
             pipeline.stop()
             raise StartError(f"Failed to start: {e}") from e
         self._pipeline, self._quality, self._method = pipeline, quality, method
-        self._webrtc_engine, self._per_player = webrtc_engine, per_player
+        self._webrtc_engine, self._per_player, self._audio = webrtc_engine, per_player, audio
 
     def stop(self) -> None:
         if self._pipeline:
@@ -395,7 +412,7 @@ class StreamEngine:
             return True
         self.stop()
         try:
-            self.start(self._quality, self._method, self._webrtc_engine, self._per_player)
+            self.start(self._quality, self._method, self._webrtc_engine, self._per_player, self._audio)
             return True
         except Exception as e:  # StartError, or anything unexpected: stop cleanly and say why
             self.stop()

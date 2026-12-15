@@ -130,7 +130,7 @@ class Plugin:
                 await asyncio.to_thread(
                     self.engine.start, self.settings.get("viewer_quality"),
                     self.settings.get("stream_method"), self.settings.get("webrtc_engine"),
-                    self.settings.get("per_player_streams"))
+                    self.settings.get("per_player_streams"), self.settings.get("audio"))
             except StartError as e:
                 decky.logger.error(str(e))
                 return {"success": False, "error": str(e)}
