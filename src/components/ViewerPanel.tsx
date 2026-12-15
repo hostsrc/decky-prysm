@@ -248,6 +248,18 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
 
           <PanelSectionRow>
             <ToggleField
+              label="Stream audio"
+              description="Viewers hear what the Deck plays, voice chat included. They tap Unmute to hear it."
+              checked={settings.audio ?? true}
+              onChange={async (on: boolean) => {
+                await setSetting("audio", on);
+                onSettingsRefresh();
+              }}
+            />
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <ToggleField
               label="Keep awake while watched"
               description="The Deck won't sleep while someone is watching, not even from the power button. Stop streaming to let it sleep."
               checked={settings.keep_awake ?? true}

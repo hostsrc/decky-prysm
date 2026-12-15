@@ -74,6 +74,7 @@ async fn list_streams(State(state): Shared) -> Json<Value> {
                 "name": s.name,
                 "label": streams::label(&s.name),
                 "ready": s.is_ready(),
+                "audio": s.audio.is_some(),
                 "viewers": state.sessions.viewers(&s.name),
             })
         })
@@ -108,7 +109,7 @@ async fn whep_offer(
         return error(StatusCode::SERVICE_UNAVAILABLE, "too many viewers");
     };
 
-    let (pc, answer) = match rtc::answer_offer(&state.api, stream.track.clone(), offer).await {
+    let (pc, answer) = match rtc::answer_offer(&state.api, stream.tracks(), offer).await {
         Ok(ok) => ok,
         Err(OfferError::BadOffer(e)) => {
             tracing::warn!("{name}: bad offer: {e}");
@@ -241,9 +242,9 @@ mod tests {
         assert_eq!(
             body,
             json!({"streams": [
-                {"name": "screen", "label": "Screen", "ready": false, "viewers": 0},
-                {"name": "p1", "label": "Player 1", "ready": true, "viewers": 0},
-                {"name": "p2", "label": "Player 2", "ready": false, "viewers": 0},
+                {"name": "screen", "label": "Screen", "ready": false, "audio": false, "viewers": 0},
+                {"name": "p1", "label": "Player 1", "ready": true, "audio": false, "viewers": 0},
+                {"name": "p2", "label": "Player 2", "ready": false, "audio": false, "viewers": 0},
             ]})
         );
     }

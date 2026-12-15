@@ -37,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "py_modules"))  # shared code, as in main.py
 
 from prysm import config  # noqa: E402
-from prysm.capture import capture_encode_args  # noqa: E402
+from prysm.capture import audio_output_args, capture_encode_args  # noqa: E402
 
 MPEGTS_VIEWER_FILE = os.path.join(HERE, "mpegts_viewer.html")
 WEBRTC_VIEWER_FILE = os.path.join(HERE, "viewer.html")
@@ -59,10 +59,12 @@ WHEP_SESSION_PATH = re.compile(rf"^/whep-session/({config.STREAM_NAME}/whep/[A-Z
 class Broadcaster:
     """Runs FFmpeg and hands each chunk of its MPEG-TS output to every client queue."""
 
-    def __init__(self, quality: str, card: str, render: str) -> None:
+    def __init__(self, quality: str, card: str, render: str, audio: bool = False) -> None:
+        sound = ["-map", "0:v", "-map", "1:a", *audio_output_args("aac")] if audio else []
         self.cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "warning",
-            *capture_encode_args(quality, card, render, keyframe_s=1),  # mpegts.js needs 1 s
+            *capture_encode_args(quality, card, render, keyframe_s=1, audio=audio),  # mpegts.js needs 1 s
+            *sound,
             "-f", "mpegts", "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1",
             "pipe:1",
         ]
@@ -196,7 +198,7 @@ class Handler(BaseHTTPRequestHandler):
             "mpegts": {"/stream": self.serve_stream, "/stats": self.serve_stats,
                        "/mpegts.js": self.serve_player_script},
         }[self.server.mode]
-        handler = routes.get(self.path)
+        handler = routes.get(urllib.parse.urlsplit(self.path).path)  # "/?clean" is "/"
         if handler:
             handler()
         elif self.server.mode == "mpegts":
@@ -312,6 +314,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--quality", default=config.DEFAULT_QUALITY)
     parser.add_argument("--card", default="/dev/dri/card0", help="DRM card for kmsgrab (mpegts)")
     parser.add_argument("--render", default="/dev/dri/renderD128", help="VAAPI render node (mpegts)")
+    parser.add_argument("--audio", action="store_true", help="include the device's sound (mpegts)")
     return parser.parse_args(argv)
 
 
@@ -319,7 +322,7 @@ def main() -> None:
     args = parse_args()
     broadcaster = None
     if args.mode == "mpegts":
-        broadcaster = Broadcaster(args.quality, args.card, args.render)
+        broadcaster = Broadcaster(args.quality, args.card, args.render, audio=args.audio)
         threading.Thread(target=broadcaster.run_forever, daemon=True).start()
     print(f"[prysm] ▲ {args.mode} on :{args.port}, viewer http://{config.local_ip()}:{args.port}/")
     server = PrysmServer(args.port, args.mode, broadcaster)

@@ -22,6 +22,8 @@ SCHEMA: dict[str, tuple[object, tuple[object, ...]]] = {
     "viewer_quality": (DEFAULT_QUALITY, tuple(PRESETS)),
     # Block sleep while someone watches (prysm/awake.py); the power button waits too.
     "keep_awake": (True, (True, False)),
+    # The device's sound on the screen stream (games, and voice chat too).
+    "audio": (True, (True, False)),
     "preferred_client": ("vesktop", ("vesktop", "discord")),  # Discord Go Live
 }
 

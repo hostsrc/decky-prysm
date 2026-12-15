@@ -139,8 +139,10 @@ class FakePipeline:
     instances = []
     fail_start = None
 
-    def __init__(self, plugin_dir, quality, card, render, env, per_player=False):
+    def __init__(self, plugin_dir, quality, card, render, env, per_player=False, audio=False):
         self.args = (quality,)
+        self.audio = audio
+        self.env = env
         self.stopped = False
         self.dead_list = []
         self.recover_result = False
@@ -204,6 +206,24 @@ def test_recover_restarts_with_the_same_settings(fake_engine):
     assert FakePipeline.instances[0].stopped
     assert FakePipeline.instances[-1].args == ("1080p60",)
     assert fake_engine.stats()["method"] == "webrtc"
+
+
+def test_restart_keeps_the_sound(fake_engine, tmp_path, monkeypatch):
+    (tmp_path / "pulse").mkdir()
+    (tmp_path / "pulse" / "native").write_text("")
+    monkeypatch.setattr(config, "user_runtime_dir", lambda user=None: str(tmp_path))
+    fake_engine.start("720p60", "webrtc", "rust", False, True)
+    assert FakePipeline.instances[-1].audio is True
+    assert FakePipeline.instances[-1].env["PULSE_SERVER"] == f"unix:{tmp_path}/pulse/native"
+    FakePipeline.instances[-1].dead_list = [FakeProcess("FFmpeg", alive=False)]
+    assert fake_engine.check_and_recover() is True
+    assert FakePipeline.instances[-1].audio is True
+
+
+def test_no_sound_server_streams_video_only(fake_engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "user_runtime_dir", lambda user=None: str(tmp_path))  # no pulse/native
+    fake_engine.start("720p60", "webrtc", "rust", False, True)
+    assert FakePipeline.instances[-1].audio is False
 
 
 def test_failed_restart_stops_and_explains(fake_engine):

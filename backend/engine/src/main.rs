@@ -31,6 +31,11 @@ struct Args {
     #[arg(long = "stream", value_name = "NAME=PORT", value_parser = streams::parse_stream_spec)]
     streams: Vec<(String, u16)>,
 
+    /// Sound for a stream: the localhost UDP port its Opus RTP arrives on,
+    /// e.g. --audio screen=5002
+    #[arg(long = "audio", value_name = "NAME=PORT", value_parser = streams::parse_stream_spec)]
+    audio: Vec<(String, u16)>,
+
     /// UDP port for all WebRTC media (ICE for every viewer is muxed on it)
     #[arg(long, default_value_t = 18189)]
     webrtc_udp_port: u16,
@@ -120,7 +125,7 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
-    let registry = Arc::new(StreamRegistry::new(&args.streams)?);
+    let registry = Arc::new(StreamRegistry::with_audio(&args.streams, &args.audio)?);
     for stream in registry.list() {
         let sock = streams::bind_ingest(&stream).await.map_err(|e| {
             anyhow::anyhow!(
@@ -131,6 +136,14 @@ async fn main() -> anyhow::Result<()> {
         })?;
         tracing::info!("{}: RTP in on 127.0.0.1:{}", stream.name, stream.port);
         tokio::spawn(streams::run_ingest(stream.clone(), sock));
+        if let Some(audio) = &stream.audio {
+            let what = format!("{} audio", stream.name);
+            let sock = streams::bind_port(&what, audio.port).await.map_err(|e| {
+                anyhow::anyhow!("{what}: cannot bind 127.0.0.1:{}: {e}", audio.port)
+            })?;
+            tracing::info!("{what}: Opus RTP in on 127.0.0.1:{}", audio.port);
+            tokio::spawn(streams::run_audio_ingest(stream.clone(), sock));
+        }
     }
 
     let (api, udp) = rtc::build_api(args.webrtc_udp_port)

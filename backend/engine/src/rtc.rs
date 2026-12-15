@@ -74,6 +74,14 @@ pub async fn build_api(udp_port: u16) -> anyhow::Result<(API, SocketAddr)> {
     for codec in h264_codecs() {
         media.register_codec(codec, RTPCodecType::Video)?;
     }
+    media.register_codec(
+        RTCRtpCodecParameters {
+            capability: crate::streams::audio_codec(),
+            payload_type: 111,
+            ..Default::default()
+        },
+        RTPCodecType::Audio,
+    )?;
     let registry = register_default_interceptors(Registry::new(), &mut media)?;
 
     let sock = UdpSocket::bind(("0.0.0.0", udp_port)).await?;
@@ -110,7 +118,7 @@ pub enum OfferError {
 /// The caller owns the returned connection; on error it is already closed.
 pub async fn answer_offer(
     api: &API,
-    track: Arc<TrackLocalStaticRTP>,
+    tracks: Vec<Arc<TrackLocalStaticRTP>>,
     offer_sdp: String,
 ) -> Result<(Arc<RTCPeerConnection>, String), OfferError> {
     let internal = |e: webrtc::Error| OfferError::Internal(e.to_string());
@@ -124,12 +132,14 @@ pub async fn answer_offer(
     );
 
     let result = async {
-        let sender = pc
-            .add_track(track as Arc<dyn TrackLocal + Send + Sync>)
-            .await
-            .map_err(internal)?;
-        // Read RTCP (receiver reports, PLI, NACK) so the interceptors run.
-        tokio::spawn(async move { while sender.read_rtcp().await.is_ok() {} });
+        for track in tracks {
+            let sender = pc
+                .add_track(track as Arc<dyn TrackLocal + Send + Sync>)
+                .await
+                .map_err(internal)?;
+            // Read RTCP (receiver reports, PLI, NACK) so the interceptors run.
+            tokio::spawn(async move { while sender.read_rtcp().await.is_ok() {} });
+        }
 
         let offer = RTCSessionDescription::offer(offer_sdp).map_err(bad)?;
         pc.set_remote_description(offer).await.map_err(bad)?;

@@ -52,6 +52,25 @@ def test_command_lines(tmp_path, monkeypatch, free_port):
     assert [proc.log_name for proc in p.processes] == ["engine.log", "ffmpeg_webrtc.log"]
 
 
+def test_sound_gets_its_own_rtp_output_and_engine_port(tmp_path, monkeypatch, free_port):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "prysm-engine").write_text("")
+    monkeypatch.setattr(config, "VIEWER_PORT", free_port)
+    started = []
+    monkeypatch.setattr(engine.ManagedProcess, "start_and_wait", lambda self, ready: started.append(self))
+    monkeypatch.setattr(RustWebRtcPipeline, "_start_capture", lambda self: started.append(self.ffmpeg))
+    p = RustWebRtcPipeline(str(tmp_path), "720p60", "/dev/dri/card1", "/dev/dri/renderD128", {}, audio=True)
+    p.start()
+    engine_cmd, ffmpeg_cmd = started[0].cmd, started[1].cmd
+    assert engine_cmd[engine_cmd.index("--audio") + 1] == "screen=5002"
+    # video output first (input 0), then the sound (input 1) as Opus on its own port
+    v = ffmpeg_cmd.index("rtp://127.0.0.1:5004?pkt_size=1200")
+    a = ffmpeg_cmd.index("rtp://127.0.0.1:5002?pkt_size=1200")
+    assert ffmpeg_cmd[ffmpeg_cmd.index("-map") + 1] == "0:v" and v < a
+    tail = ffmpeg_cmd[v + 1:]
+    assert tail[tail.index("-map") + 1] == "1:a" and tail[tail.index("-c:a") + 1] == "libopus"
+
+
 def test_per_player_adds_the_helper_and_its_flags(tmp_path, monkeypatch, free_port):
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "prysm-engine").write_text("")
@@ -141,7 +160,7 @@ def test_real_engine_receives_ffmpeg_and_recovers(tmp_path, monkeypatch, free_po
     monkeypatch.setattr(config, "RUST_RTP_PORTS", {"screen": free_udp_port()})
     monkeypatch.setattr(config, "RUST_WEBRTC_UDP_PORT", free_udp_port())
     # No kmsgrab/VAAPI here: same stream shape from a test pattern.
-    monkeypatch.setattr(engine, "capture_encode_args", lambda q, c, r: [
+    monkeypatch.setattr(engine, "capture_encode_args", lambda q, c, r, audio=False: [
         "-re", "-f", "lavfi", "-i", "testsrc2=size=640x400:rate=30", "-c:v", "libx264",
         "-profile:v", "high", "-preset", "ultrafast", "-tune", "zerolatency", "-bf", "0",
         "-g", "30", "-pix_fmt", "yuv420p"])

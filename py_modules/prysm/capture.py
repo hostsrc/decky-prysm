@@ -6,7 +6,7 @@ pipeline adds an RTSP output to MediaMTX.
 
 from __future__ import annotations
 
-from .config import DEFAULT_QUALITY, PRESETS
+from .config import AUDIO_KBPS, DEFAULT_QUALITY, PRESETS
 
 
 def scale_filter(height: int | None) -> str:
@@ -61,8 +61,30 @@ def rate_control_args(kbps: int, fps: int, keyframe_s: int = 2) -> list[str]:
     ]
 
 
-def capture_encode_args(quality: str, card: str, render: str, keyframe_s: int = 2) -> list[str]:
-    """Input + filter + encoder arguments, without the output. Unknown quality → the default."""
+# What the active output plays (speakers, headphones or HDMI), through
+# PipeWire's PulseAudio server; PULSE_SERVER in the environment points at it.
+AUDIO_SOURCE = "@DEFAULT_MONITOR@"
+
+
+def audio_input_args() -> list[str]:
+    """The device's sound as FFmpeg's second input, in 10 ms fragments (low delay)."""
+    return ["-thread_queue_size", "1024", "-f", "pulse", "-fragment_size", "1920", "-i", AUDIO_SOURCE]
+
+
+def audio_output_args(codec: str) -> list[str]:
+    """Encoder options for the sound: "libopus" (WebRTC) or "aac" (MPEG-TS)."""
+    extra = ["-application", "lowdelay"] if codec == "libopus" else []
+    return ["-c:a", codec, *extra, "-b:a", f"{AUDIO_KBPS}k", "-ar", "48000", "-ac", "2"]
+
+
+def capture_encode_args(quality: str, card: str, render: str, keyframe_s: int = 2,
+                        audio: bool = False) -> list[str]:
+    """Inputs + filter + video encoder arguments, without the output. Unknown quality → the default.
+
+    With `audio`, the sound is input 1 (screen is input 0); the caller maps it
+    (`-map 1:a`) and adds `audio_output_args`. Every input must come before the
+    output options, so the sound input goes right after the screen's.
+    """
     height, fps, kbps = PRESETS.get(quality, PRESETS[DEFAULT_QUALITY])
     return [
         "-fflags", "nobuffer",
@@ -70,6 +92,7 @@ def capture_encode_args(quality: str, card: str, render: str, keyframe_s: int = 
         "-device", card,
         "-framerate", str(fps),
         "-f", "kmsgrab", "-i", "-",
+        *(audio_input_args() if audio else []),
         "-vaapi_device", render,
         "-vf", scale_filter(height),
         "-c:v", "h264_vaapi",

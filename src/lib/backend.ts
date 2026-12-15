@@ -37,6 +37,8 @@ export interface PrysmSettings {
   per_player_streams: boolean;
   /** Block sleep while someone watches; the power button waits too. */
   keep_awake: boolean;
+  /** The device's sound on the screen stream (games and voice chat). */
+  audio: boolean;
   viewer_quality: string;
   preferred_client: "vesktop" | "discord";
 }
