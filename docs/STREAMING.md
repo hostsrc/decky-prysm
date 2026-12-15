@@ -83,6 +83,41 @@ How to choose:
 - **Network:** 5 GHz Wi-Fi handles every preset. Over a VPN from outside your home, your home upload speed is the
   limit: try 720p30 or 480p30 if the picture stutters.
 
+## Sound
+
+With **Stream audio** on (the default), viewers hear what the Deck plays: the game, music, and voice chat too.
+It follows the active output, so it works with the speakers, headphones or a TV over HDMI. Browsers start every
+stream muted; viewers tap **Unmute** once. The screen stream carries the sound (Opus over WebRTC, AAC over
+MPEG-TS); per-player PartyDeck streams are video only, because all players share one output.
+
+## Streaming and recording (OBS, Twitch, YouTube)
+
+Prysm gets the Deck's picture and sound to your PC; OBS on the PC does the rest (scenes, overlays, Twitch or
+YouTube). Pick one:
+
+**OBS Browser Source** (any method, simplest):
+1. In Prysm, start streaming.
+2. In OBS, add a **Browser** source with the URL `http://<deck-ip>:7770/?clean`. `?clean` shows only the video,
+   with no buttons, and plays the sound right away.
+3. Set the size to the stream's (1280×720 for 720p) and tick **Control audio via OBS** so the sound shows up in
+   the OBS mixer.
+
+For one PartyDeck player, use `?clean#p1`, `?clean#p2` and so on (video only).
+
+**OBS Media Source** (Method: MPEG-TS): add a **Media Source**, untick **Local File**, and set **Input** to
+`http://<deck-ip>:7770/stream`. OBS then reads the video and sound directly, without a browser, a few hundred
+milliseconds behind.
+
+**Record without OBS** (Method: MPEG-TS): on the PC, run
+`ffmpeg -i http://<deck-ip>:7770/stream -c copy gameplay.mkv` and press `q` to stop. The file has the Deck's own
+H.264 video and AAC sound, with no re-encoding.
+
+What we tested (December 2026): the `?clean` page, with sound, in Chrome (the engine inside OBS's Browser Source);
+the `ffmpeg` recording, with video and sound. The two OBS sources themselves weren't tested yet; reports are
+welcome.
+
+For recording only, Steam's own **Game Recording** (Steam settings) also works, with sound, and needs no PC.
+
 ## Keeping the Deck awake
 
 Steam puts the Deck to sleep after its idle time, and viewers would lose the picture. With **Keep awake while
@@ -105,6 +140,7 @@ streaming, the QAM shows a link for each of them; see
 | "Port 7770 is already in use" | Something left over from a crash. Restart Decky Loader, or the device |
 | The page doesn't open at all | Use the URL from the QAM, from a device on the same network (or the VPN). Check TCP 7770 isn't blocked |
 | Picture stutters or blocks up | Choose a lower preset, or move to 5 GHz Wi-Fi |
+| No sound | Tap **Unmute** in the viewer. Check **Stream audio** is on and something is playing on the Deck |
 | "Stream server did not start" | Update Prysm (fixed in #18), then restart Decky Loader |
 
 When reporting a problem, attach the logs from `/tmp/prysm/` on the device. They are cleared at reboot:
