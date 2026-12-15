@@ -226,6 +226,7 @@ def test_viewer_pages_have_a_clean_mode():
     for page in ("viewer.html", "mpegts_viewer.html"):
         html = (ROOT / "server" / page).read_text()
         assert "body.clean" in html and 'has("clean")' in html.replace("'", '"'), page
+        assert "body.fill" in html and 'has("fill")' in html.replace("'", '"'), page
 
 
 def test_viewer_pages_load_no_scripts_from_the_internet():

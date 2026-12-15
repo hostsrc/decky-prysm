@@ -41,6 +41,8 @@ main:not(.n1) .tile{cursor:zoom-in}
 body.clean header,body.clean .tag,body.clean .msg{display:none}
 body.clean main{padding:0;gap:0}
 body.clean .tile{border-radius:0}
+/* ?fill: cover the whole area (crops the edges of a 16:10 Deck picture in a 16:9 source) */
+body.fill .tile video{object-fit:cover}
 .empty{grid-column:1/-1;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.5);text-align:center;padding:24px;line-height:1.6}
 </style>
 </head>
@@ -71,6 +73,7 @@ let view = VALID_VIEW.test(location.hash.slice(1)) ? location.hash.slice(1) : "s
 // ?clean: no controls, and sound on where the browser allows it (OBS does).
 const CLEAN = new URLSearchParams(location.search).has("clean");
 if (CLEAN) document.body.classList.add("clean");
+if (new URLSearchParams(location.search).has("fill")) document.body.classList.add("fill");
 let muted = !CLEAN;
 const conns = new Map();     // name → {pc, tile, video, session, retry}
 

@@ -78,8 +78,9 @@ If the picture doesn't appear, try **Engine: MediaMTX**, then **Method: MPEG-TS*
 - **Several viewers and streams.** The WebRTC viewer shows one stream or all of them in a grid. With PartyDeck
   split-screen, each player can get their own stream (`#p1`, `#p2`, …; **Per-player streams**, Rust engine).
 - **Sound.** Viewers hear what the Deck plays (**Stream audio**, on by default); they tap Unmute once.
-- **Ready for OBS.** Add `http://<deck-ip>:7770/?clean` as a Browser Source to stream or record with sound on
-  Twitch or YouTube; see [streaming and recording](docs/STREAMING.md#streaming-and-recording-obs-twitch-youtube).
+- **Ready for OBS.** Add `http://<deck-ip>:7770/?clean` as a Browser Source (1152×720 for a Deck at 720p, or
+  `?clean&fill` to fill a 16:9 frame) to stream or record with sound on Twitch or YouTube; see
+  [streaming and recording](docs/STREAMING.md#streaming-and-recording-obs-twitch-youtube).
 - **Keep awake while watched** (on by default). While someone is watching, Steam doesn't put the Deck to sleep.
 - **Tailscale and NetBird links** next to the local one, when the Deck is on those networks.
 - **Live status** in the panel: links, viewers, data sent, encoder. Capture restarts by itself if it fails.
