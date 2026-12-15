@@ -71,6 +71,23 @@ def test_sound_gets_its_own_rtp_output_and_engine_port(tmp_path, monkeypatch, fr
     assert tail[tail.index("-map") + 1] == "1:a" and tail[tail.index("-c:a") + 1] == "libopus"
 
 
+def test_live_quality_change_replaces_only_ffmpeg(tmp_path, monkeypatch, free_port):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "prysm-engine").write_text("")
+    monkeypatch.setattr(config, "VIEWER_PORT", free_port)
+    monkeypatch.setattr(engine.ManagedProcess, "start_and_wait", lambda self, ready: None)
+    monkeypatch.setattr(RustWebRtcPipeline, "_start_capture", lambda self: None)
+    p = RustWebRtcPipeline(str(tmp_path), "720p60", "/dev/dri/card1", "/dev/dri/renderD128", {})
+    p.start()
+    engine_proc, old_ffmpeg = p.engine, p.ffmpeg
+    assert p.change_quality("1080p60") is True
+    assert p.engine is engine_proc and p.ffmpeg is not old_ffmpeg
+    assert p.processes == [engine_proc, p.ffmpeg]
+    cmd = p.ffmpeg.cmd
+    assert cmd[cmd.index("-b:v") + 1] == "20000k"  # 1080p60's bitrate
+    assert "rtp://127.0.0.1:5004?pkt_size=1200" in cmd
+
+
 def test_per_player_adds_the_helper_and_its_flags(tmp_path, monkeypatch, free_port):
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "prysm-engine").write_text("")

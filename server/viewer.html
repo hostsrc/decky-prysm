@@ -32,7 +32,7 @@ main.n7,main.n8,main.n9{grid-template-columns:1fr 1fr 1fr;grid-template-rows:1fr
 @media (orientation:portrait){main.n2{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
 .tile{position:relative;min-width:0;min-height:0;background:#05050a;border-radius:6px;overflow:hidden}
 main:not(.n1) .tile{cursor:zoom-in}
-.tile video{width:100%;height:100%;object-fit:contain;display:block}
+.tile video{width:100%;height:100%;object-fit:var(--fit,contain);object-position:var(--pos,center);display:block}
 .tag{position:absolute;left:8px;top:8px;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.55);font:600 .75rem system-ui;display:flex;align-items:center;gap:6px;pointer-events:none}
 .dot{width:7px;height:7px;border-radius:50%;background:#ef4444}
 .dot.on{background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.7)}
@@ -41,8 +41,8 @@ main:not(.n1) .tile{cursor:zoom-in}
 body.clean header,body.clean .tag,body.clean .msg{display:none}
 body.clean main{padding:0;gap:0}
 body.clean .tile{border-radius:0}
-/* ?fill: cover the whole area (crops the edges of a 16:10 Deck picture in a 16:9 source) */
-body.fill .tile video{object-fit:cover}
+/* bg=transparent: bars show what is behind the page (an OBS scene) */
+.see-through,.see-through body,.see-through main,.see-through .tile{background:transparent}
 .empty{grid-column:1/-1;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.5);text-align:center;padding:24px;line-height:1.6}
 </style>
 </head>
@@ -70,11 +70,19 @@ const VALID_VIEW = /^(screen|p[1-8]|all)$/;
 const stage = document.getElementById("stage"), tabs = document.getElementById("tabs");
 let streams = [];            // [{name,label,ready,viewers}]
 let view = VALID_VIEW.test(location.hash.slice(1)) ? location.hash.slice(1) : "screen";
-// ?clean: no controls, and sound on where the browser allows it (OBS does).
-const CLEAN = new URLSearchParams(location.search).has("clean");
+// Link options for OBS and embedding (docs/STREAMING.md, "Link options"):
+// ?clean, fit=contain|cover|stretch (fill = cover), pos=center|top|bottom,
+// bg=transparent, muted.
+const OPTS = new URLSearchParams(location.search);
+const CLEAN = OPTS.has("clean");
+const FIT = {contain: "contain", cover: "cover", fill: "cover", stretch: "fill"}[OPTS.get("fit") || (OPTS.has("fill") ? "cover" : "contain")] || "contain";
+const POS = {center: "center", top: "center top", bottom: "center bottom"}[OPTS.get("pos")] || "center";
+const rootStyle = document.documentElement.style;
+rootStyle.setProperty("--fit", FIT);
+rootStyle.setProperty("--pos", POS);
+if (OPTS.get("bg") === "transparent") document.documentElement.classList.add("see-through");
 if (CLEAN) document.body.classList.add("clean");
-if (new URLSearchParams(location.search).has("fill")) document.body.classList.add("fill");
-let muted = !CLEAN;
+let muted = !CLEAN || OPTS.has("muted");
 const conns = new Map();     // name → {pc, tile, video, session, retry}
 
 // ── WHEP: one RTCPeerConnection per visible stream ──

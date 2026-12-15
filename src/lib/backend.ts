@@ -70,6 +70,8 @@ export const setSetting = callable<[keyof PrysmSettings, string | boolean], void
 // Streaming to browsers
 export const viewerStart = callable<[], ActionResult>("viewer_start");
 export const viewerStop = callable<[], ActionResult>("viewer_stop");
+/** Apply changed settings to a live stream (Quality, Stream audio). */
+export const viewerApply = callable<[], ActionResult>("viewer_apply");
 export const getStreamStats = callable<[], StreamStats>("get_stream_stats");
 
 // Discord Go Live

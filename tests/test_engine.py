@@ -143,6 +143,8 @@ class FakePipeline:
         self.args = (quality,)
         self.audio = audio
         self.env = env
+        self.can_change_quality = False
+        self.quality_changes = []
         self.stopped = False
         self.dead_list = []
         self.recover_result = False
@@ -157,6 +159,12 @@ class FakePipeline:
 
     def dead(self):
         return self.dead_list
+
+    def change_quality(self, quality):
+        if self.can_change_quality:
+            self.quality_changes.append(quality)
+            return True
+        return False
 
     def recover(self):
         return self.recover_result
@@ -224,6 +232,34 @@ def test_no_sound_server_streams_video_only(fake_engine, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "user_runtime_dir", lambda user=None: str(tmp_path))  # no pulse/native
     fake_engine.start("720p60", "webrtc", "rust", False, True)
     assert FakePipeline.instances[-1].audio is False
+
+
+def test_quality_change_on_webrtc_keeps_the_pipeline(fake_engine):
+    fake_engine.start("720p60", "webrtc", "rust", False, False)
+    first = FakePipeline.instances[-1]
+    first.can_change_quality = True
+    fake_engine.apply("1080p60", "webrtc", "rust", False, False)
+    assert FakePipeline.instances[-1] is first and first.quality_changes == ["1080p60"]
+    assert not first.stopped and fake_engine.stats()["quality"] == "1080p60"
+
+
+def test_other_changes_restart_the_pipeline(fake_engine):
+    fake_engine.start("720p60", "mpegts")
+    first = FakePipeline.instances[-1]
+    fake_engine.apply("1080p60", "mpegts")  # MPEG-TS can't change quality in place
+    assert first.stopped and FakePipeline.instances[-1] is not first
+    assert FakePipeline.instances[-1].args == ("1080p60",)
+    second = FakePipeline.instances[-1]
+    second.can_change_quality = True
+    fake_engine.apply("1080p60", "webrtc", "rust")  # method changed
+    assert second.stopped and FakePipeline.instances[-1].args == ("1080p60",)
+
+
+def test_apply_with_nothing_changed_does_nothing(fake_engine):
+    fake_engine.start("720p60", "mpegts")
+    first = FakePipeline.instances[-1]
+    fake_engine.apply("720p60", "mpegts")
+    assert FakePipeline.instances[-1] is first and not first.stopped
 
 
 def test_failed_restart_stops_and_explains(fake_engine):
