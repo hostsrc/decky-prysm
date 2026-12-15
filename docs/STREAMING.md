@@ -20,7 +20,10 @@ If the picture doesn't appear, try in this order:
 4. **Quality:** see [Quality presets](#quality-presets) below.
 5. Tap **Start Streaming**.
 
-Changes take effect the next time you start streaming; stop first if you're already live. Your choices are saved,
+**Quality**, **Stream audio** and **Keep awake while watched** can change while streaming. With WebRTC, a quality
+change keeps viewers connected; the picture switches at the next keyframe, within 2 seconds. With MPEG-TS, or for
+Stream audio, the stream restarts and viewer pages reconnect by themselves. Method and Engine change only while
+stopped. Your choices are saved,
 including after Prysm updates. New installs start with WebRTC's engine set to Rust. An install that saved MediaMTX
 earlier keeps it until you change it.
 
@@ -114,6 +117,20 @@ YouTube). Pick one:
    as they are.
 
 For one PartyDeck player, use `?clean#p1`, `?clean#p2` and so on (video only).
+
+**Link options.** Add them to the viewer link, joined with `&`, for example
+`http://<deck-ip>:7770/?clean&fit=cover&pos=bottom`:
+
+| Option | What it does |
+|---|---|
+| `clean` | Only the video: no buttons or labels, and sound on where the browser allows it (OBS does) |
+| `fit=contain` | The whole picture, with bars where its shape doesn't match (the default) |
+| `fit=cover` (or `fill`) | Fills the frame, cropping the edges that don't fit |
+| `fit=stretch` | Fills the frame, stretching the picture to its shape |
+| `pos=top`, `pos=bottom` | With `fit=cover`: which part to keep. `pos=bottom` keeps the game and drops Steam's top bar |
+| `bg=transparent` | The bars are see-through, so your OBS scene shows behind them |
+| `muted` | Starts muted, even with `clean` |
+| `#p1`, `#p2`, … | One PartyDeck player instead of the whole screen (video only) |
 
 **OBS Media Source** (Method: MPEG-TS): add a **Media Source**, untick **Local File**, and set **Input** to
 `http://<deck-ip>:7770/stream`. OBS then reads the video and sound directly, without a browser, a few hundred

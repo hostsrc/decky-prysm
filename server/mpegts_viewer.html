@@ -5,7 +5,8 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:#0a0a12;color:#e8e8f0;font-family:system-ui;overflow:hidden;height:100vh}
-video{width:100vw;height:100vh;object-fit:contain;background:#000}
+video{width:100vw;height:100vh;object-fit:var(--fit,contain);object-position:var(--pos,center);background:#000}
+.see-through,.see-through body,.see-through video{background:transparent}
 .bar{position:fixed;top:0;left:0;right:0;padding:10px 16px;background:linear-gradient(to bottom,rgba(0,0,0,.8),transparent);display:flex;justify-content:space-between;align-items:center;z-index:10;opacity:0;transition:opacity .3s}
 body:hover .bar{opacity:1}
 .logo{font-weight:800;font-size:1rem;background:linear-gradient(135deg,#a855f7,#3b82f6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
@@ -23,7 +24,6 @@ a.btn{text-decoration:none}
 .dbg.show{color:rgba(255,255,255,.85);background:rgba(0,0,0,.6);padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.08);pointer-events:auto}
 .dbg-toggle{position:fixed;bottom:14px;right:12px;z-index:20;padding:6px 12px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(255,255,255,.05);color:rgba(255,255,255,.4);font-size:.7rem;cursor:pointer}
 body.clean .bar,body.clean .btns,body.clean .dbg,body.clean .dbg-toggle{display:none}
-body.fill video{object-fit:cover}
 .dbg-toggle:hover{color:rgba(255,255,255,.7);background:rgba(255,255,255,.1)}
 </style>
 </head><body>
@@ -44,10 +44,18 @@ body.fill video{object-fit:cover}
 <script>
 const v=document.getElementById('v'),st=document.getElementById('st'),dot=document.getElementById('dot'),dbg=document.getElementById('dbg');
 let dbgOn=false,player=null,startTime=Date.now(),bytesRecv=0;
-// ?clean (OBS Browser Source): only the video, with sound where the browser allows it.
-const CLEAN=new URLSearchParams(location.search).has('clean');
-if(CLEAN){document.body.classList.add('clean');v.muted=false}
-if(new URLSearchParams(location.search).has('fill'))document.body.classList.add('fill');
+// Link options for OBS and embedding (docs/STREAMING.md, "Link options"):
+// ?clean, fit=contain|cover|stretch (fill = cover), pos=center|top|bottom,
+// bg=transparent, muted.
+const OPTS = new URLSearchParams(location.search);
+const CLEAN = OPTS.has("clean");
+const FIT = {contain: "contain", cover: "cover", fill: "cover", stretch: "fill"}[OPTS.get("fit") || (OPTS.has("fill") ? "cover" : "contain")] || "contain";
+const POS = {center: "center", top: "center top", bottom: "center bottom"}[OPTS.get("pos")] || "center";
+const rootStyle = document.documentElement.style;
+rootStyle.setProperty("--fit", FIT);
+rootStyle.setProperty("--pos", POS);
+if (OPTS.get("bg") === "transparent") document.documentElement.classList.add("see-through");
+if(CLEAN){document.body.classList.add('clean');v.muted=OPTS.has('muted')}
 
 function toggleDbg(){dbgOn=!dbgOn;dbg.className=dbgOn?'dbg show':'dbg'}
 

@@ -158,6 +158,21 @@ class Pipeline:
         """Repair in place after some processes died. False → restart the whole pipeline."""
         return False
 
+    def change_quality(self, quality: str) -> bool:
+        """Switch to `quality` while viewers stay connected. False → restart the whole pipeline."""
+        return False
+
+    def _swap_ffmpeg(self, quality: str) -> bool:
+        """WebRTC: only FFmpeg knows the quality. Replace it; the server and its
+        viewer sessions stay, and the picture switches at the next keyframe."""
+        old = self.ffmpeg
+        old.stop()
+        self.quality = quality
+        self.ffmpeg = self._make_ffmpeg()
+        self.processes = [self.ffmpeg if p is old else p for p in self.processes]
+        self._start_capture()
+        return True
+
     def _restart_capture_only(self) -> bool:
         """FFmpeg alone dies whenever Gamescope changes the framebuffer format:
         restart just FFmpeg and keep the server viewers are connected to."""
@@ -221,14 +236,7 @@ class WebRtcPipeline(Pipeline):
             "mediamtx.log", self.env,
         )
         self.viewer = ManagedProcess("Viewer", self._python_server("--mode", "webrtc"), "viewer.log", self.env)
-        self.ffmpeg = ManagedProcess(
-            "FFmpeg",
-            ["ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "warning",
-             *capture_encode_args(self.quality, self.card, self.render, audio=self.audio),
-             *(["-map", "0:v", "-map", "1:a", *audio_output_args("libopus")] if self.audio else []),
-             "-f", "rtsp", "-rtsp_transport", "tcp", f"{config.MEDIAMTX_RTSP}/screen"],
-            "ffmpeg_rtsp.log", self.env,
-        )
+        self.ffmpeg = self._make_ffmpeg()
         self.processes = [self.mediamtx, self.viewer, self.ffmpeg]
         self.mediamtx.start_and_wait(lambda: self._paths() is not None)
         self.viewer.start_and_wait(
@@ -237,6 +245,19 @@ class WebRtcPipeline(Pipeline):
 
     def recover(self) -> bool:
         return self._restart_capture_only()
+
+    def change_quality(self, quality: str) -> bool:
+        return self._swap_ffmpeg(quality)
+
+    def _make_ffmpeg(self) -> ManagedProcess:
+        return ManagedProcess(
+            "FFmpeg",
+            ["ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "warning",
+             *capture_encode_args(self.quality, self.card, self.render, audio=self.audio),
+             *(["-map", "0:v", "-map", "1:a", *audio_output_args("libopus")] if self.audio else []),
+             "-f", "rtsp", "-rtsp_transport", "tcp", f"{config.MEDIAMTX_RTSP}/screen"],
+            "ffmpeg_rtsp.log", self.env,
+        )
 
     def stats(self) -> dict:
         paths = self._paths() or []
@@ -289,20 +310,7 @@ class RustWebRtcPipeline(Pipeline):
             cmd += ["--per-player", "--pwcapture", helper, "--render", self.render,
                     "--player-base-port", str(config.RUST_PLAYER_BASE_PORT), "--log-dir", config.LOG_DIR]
         self.engine = ManagedProcess("Rust engine", cmd, "engine.log", self.env)
-        self.ffmpeg = ManagedProcess(
-            "FFmpeg",
-            ["ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "warning",
-             *capture_encode_args(self.quality, self.card, self.render, audio=self.audio),
-             *(["-map", "0:v"] if self.audio else []),
-             # SPS/PPS before every keyframe: a viewer joining mid-stream can decode
-             "-bsf:v", "dump_extra=freq=keyframe",
-             "-f", "rtp", f"rtp://127.0.0.1:{rtp_port}?pkt_size={config.RTP_PACKET_SIZE}",
-             # RTP carries one track per output: the sound goes to its own port.
-             *(["-map", "1:a", *audio_output_args("libopus"), "-f", "rtp",
-                f"rtp://127.0.0.1:{config.RUST_AUDIO_PORT}?pkt_size={config.RTP_PACKET_SIZE}"]
-               if self.audio else [])],
-            "ffmpeg_webrtc.log", self.env,
-        )
+        self.ffmpeg = self._make_ffmpeg()
         self.processes = [self.engine, self.ffmpeg]
         self.engine.start_and_wait(lambda: self._streams() is not None)
         self._start_capture()
@@ -318,6 +326,25 @@ class RustWebRtcPipeline(Pipeline):
             "capture_alive": self.ffmpeg.alive and bool(raw.get("capture_alive")),
             "players": sum(1 for name in (raw.get("streams") or {}) if name.startswith("p")),
         }
+
+    def change_quality(self, quality: str) -> bool:
+        return self._swap_ffmpeg(quality)
+
+    def _make_ffmpeg(self) -> ManagedProcess:
+        return ManagedProcess(
+            "FFmpeg",
+            ["ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "warning",
+             *capture_encode_args(self.quality, self.card, self.render, audio=self.audio),
+             *(["-map", "0:v"] if self.audio else []),
+             # SPS/PPS before every keyframe: a viewer joining mid-stream can decode
+             "-bsf:v", "dump_extra=freq=keyframe",
+             "-f", "rtp", f"rtp://127.0.0.1:{config.RUST_RTP_PORTS['screen']}?pkt_size={config.RTP_PACKET_SIZE}",
+             # RTP carries one track per output: the sound goes to its own port.
+             *(["-map", "1:a", *audio_output_args("libopus"), "-f", "rtp",
+                f"rtp://127.0.0.1:{config.RUST_AUDIO_PORT}?pkt_size={config.RTP_PACKET_SIZE}"]
+               if self.audio else [])],
+            "ffmpeg_webrtc.log", self.env,
+        )
 
     def _start_capture(self) -> None:
         self.ffmpeg.start()
@@ -372,6 +399,7 @@ class StreamEngine:
             raise StartError("ffmpeg not found on this system")
         card, render = detect_drm_devices()
         self._log.info(f"Starting {method} ({webrtc_engine}) {quality}: capture {card}, encoder {render}")
+        wanted_audio = audio
         runtime = config.user_runtime_dir()
         pulse = os.path.join(runtime, "pulse", "native")
         env = {**os.environ, "XDG_RUNTIME_DIR": runtime, "PULSE_SERVER": f"unix:{pulse}"}
@@ -390,13 +418,36 @@ class StreamEngine:
             pipeline.stop()
             raise StartError(f"Failed to start: {e}") from e
         self._pipeline, self._quality, self._method = pipeline, quality, method
-        self._webrtc_engine, self._per_player, self._audio = webrtc_engine, per_player, audio
+        self._webrtc_engine, self._per_player, self._audio = webrtc_engine, per_player, wanted_audio
 
     def stop(self) -> None:
         if self._pipeline:
             self._pipeline.stop()
             self._pipeline = None
             self._log.info("Streaming stopped")
+
+    def apply(self, quality: str, method: str, webrtc_engine: str = config.DEFAULT_WEBRTC_ENGINE,
+              per_player: bool = False, audio: bool = False) -> None:
+        """Bring a live stream to these settings. A quality change on WebRTC swaps
+        only FFmpeg, so viewers stay connected; anything else restarts the stream
+        (viewer pages reconnect by themselves). Raises StartError like start()."""
+        pipeline = self._pipeline
+        if pipeline is None:
+            return
+        same_otherwise = (method, webrtc_engine, per_player, audio) == (
+            self._method, self._webrtc_engine, self._per_player, self._audio)
+        if same_otherwise and quality == self._quality:
+            return
+        if same_otherwise:
+            try:
+                if pipeline.change_quality(quality):
+                    self._quality = quality
+                    self._log.info(f"Quality changed to {quality} while live")
+                    return
+            except Exception as e:  # anything: fall back to a full restart
+                self._log.warning(f"Live quality change failed ({e}); restarting the stream")
+        self.stop()
+        self.start(quality, method, webrtc_engine, per_player, audio)
 
     def check_and_recover(self) -> bool:
         """Called every few seconds while streaming. Returns False when streaming

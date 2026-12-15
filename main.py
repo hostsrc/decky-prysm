@@ -127,10 +127,7 @@ class Plugin:
         """Start streaming with the saved method and quality."""
         async with self._lock:
             try:
-                await asyncio.to_thread(
-                    self.engine.start, self.settings.get("viewer_quality"),
-                    self.settings.get("stream_method"), self.settings.get("webrtc_engine"),
-                    self.settings.get("per_player_streams"), self.settings.get("audio"))
+                await asyncio.to_thread(self.engine.start, *self._stream_settings())
             except StartError as e:
                 decky.logger.error(str(e))
                 return {"success": False, "error": str(e)}
@@ -138,6 +135,28 @@ class Plugin:
         url = self.engine.viewer_url()
         decky.logger.info(f"Prysm live at {url}")
         return {"success": True, "url": url}
+
+    async def viewer_apply(self) -> dict:
+        """Apply the saved settings to a live stream. The QAM calls this after
+        Quality or Stream audio changes while streaming (engine.apply decides
+        whether viewers can stay connected)."""
+        async with self._lock:
+            if self.mode != VIEWER:
+                return {"success": True}
+            try:
+                await asyncio.to_thread(self.engine.apply, *self._stream_settings())
+            except StartError as e:
+                decky.logger.error(str(e))
+                await self._set_awake(False)
+                await self._set_mode(IDLE)
+                return {"success": False, "error": str(e)}
+        return {"success": True}
+
+    def _stream_settings(self) -> tuple:
+        """engine.start / engine.apply arguments from the saved settings."""
+        get = self.settings.get
+        return (get("viewer_quality"), get("stream_method"), get("webrtc_engine"),
+                get("per_player_streams"), get("audio"))
 
     async def viewer_stop(self) -> dict:
         async with self._lock:

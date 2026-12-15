@@ -226,7 +226,9 @@ def test_viewer_pages_have_a_clean_mode():
     for page in ("viewer.html", "mpegts_viewer.html"):
         html = (ROOT / "server" / page).read_text()
         assert "body.clean" in html and 'has("clean")' in html.replace("'", '"'), page
-        assert "body.fill" in html and 'has("fill")' in html.replace("'", '"'), page
+        for option in ('OPTS.get("fit")', 'OPTS.get("pos")', 'OPTS.get("bg")', 'OPTS.has("muted")', 'OPTS.has("fill")'):
+            assert option in html.replace("'", '"'), (page, option)
+        assert "object-fit:var(--fit,contain)" in html, page
 
 
 def test_viewer_pages_load_no_scripts_from_the_internet():

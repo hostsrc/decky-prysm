@@ -9,6 +9,7 @@ import {
 import { toaster } from "@decky/api";
 import {
   viewerStart,
+  viewerApply,
   viewerStop,
   setSetting,
   getStreamStats,
@@ -103,6 +104,23 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
       onRefresh();
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Quality and Stream audio apply to a live stream too: on WebRTC a quality
+  // change keeps viewers connected; anything else restarts the stream and the
+  // viewer pages reconnect by themselves.
+  const applyLive = async () => {
+    if (!isLive) return;
+    setBusy(true);
+    try {
+      const result = await viewerApply();
+      if (!result.success) {
+        toaster.toast({ title: "Prysm", body: result.error ?? "Couldn't apply the change" });
+      }
+    } finally {
+      setBusy(false);
+      onRefresh();
     }
   };
 
@@ -232,6 +250,11 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
               />
             </PanelSectionRow>
           )}
+        </>
+      )}
+
+      {/* These also change while streaming: applyLive passes them to the stream */}
+      <>
 
           <PanelSectionRow>
             <DropdownItem
@@ -242,6 +265,7 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
               onChange={async (opt: { data: string; label: string }) => {
                 await setSetting("viewer_quality", opt.data);
                 onSettingsRefresh();
+                await applyLive();
               }}
             />
           </PanelSectionRow>
@@ -254,6 +278,7 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
               onChange={async (on: boolean) => {
                 await setSetting("audio", on);
                 onSettingsRefresh();
+                await applyLive();
               }}
             />
           </PanelSectionRow>
@@ -269,9 +294,7 @@ export function ViewerPanel({ status, settings, onRefresh, onSettingsRefresh }: 
               }}
             />
           </PanelSectionRow>
-
-        </>
-      )}
+      </>
     </>
   );
 }

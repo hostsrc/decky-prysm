@@ -363,7 +363,7 @@ fn set_int_sockopt(sock: &UdpSocket, opt: libc::c_int, value: libc::c_int) -> bo
 /// out to every viewer (rewriting SSRC and payload type per viewer).
 pub async fn run_ingest(stream: Arc<Stream>, sock: UdpSocket) {
     let s = stream.clone();
-    ingest_loop(&stream.name, &stream.track, sock, move |n| {
+    ingest_loop(&stream.name, &stream.track, 90_000, sock, move |n| {
         s.record_packet(n, Instant::now())
     })
     .await
@@ -373,20 +373,79 @@ pub async fn run_ingest(stream: Arc<Stream>, sock: UdpSocket) {
 pub async fn run_audio_ingest(stream: Arc<Stream>, sock: UdpSocket) {
     let Some(audio) = &stream.audio else { return };
     let what = format!("{} audio", stream.name);
-    ingest_loop(&what, &audio.track, sock, |n| {
+    ingest_loop(&what, &audio.track, 48_000, sock, |n| {
         audio.bytes.fetch_add(n as u64, Ordering::Relaxed);
     })
     .await
 }
 
+/// Keeps a track's RTP continuous for viewers when its source restarts.
+///
+/// Every FFmpeg starts with random sequence numbers and timestamps. Viewers'
+/// jitter buffers would see the numbers jump back and drop every packet, so a
+/// new source (a quality change, or FFmpeg restarted by recovery) froze the
+/// picture although the connection stayed up. When the source SSRC changes,
+/// its packets are shifted to continue from the last ones sent, with the
+/// timestamp moved on by the time that passed.
+pub struct Continuity {
+    clock_rate: u32,
+    last: Option<Last>,
+    seq_offset: u16,
+    ts_offset: u32,
+}
+
+struct Last {
+    src_ssrc: u32,
+    seq: u16,
+    ts: u32,
+    at: Instant,
+}
+
+impl Continuity {
+    pub fn new(clock_rate: u32) -> Self {
+        Self {
+            clock_rate,
+            last: None,
+            seq_offset: 0,
+            ts_offset: 0,
+        }
+    }
+
+    /// Rewrites `header`'s sequence number and timestamp in place.
+    pub fn apply(&mut self, header: &mut webrtc::rtp::header::Header, now: Instant) {
+        if let Some(last) = &self.last {
+            if header.ssrc != last.src_ssrc {
+                let elapsed = now.saturating_duration_since(last.at).as_secs_f64();
+                let ticks = ((elapsed * f64::from(self.clock_rate)) as u32).max(1);
+                self.seq_offset = last
+                    .seq
+                    .wrapping_add(1)
+                    .wrapping_sub(header.sequence_number);
+                self.ts_offset = last.ts.wrapping_add(ticks).wrapping_sub(header.timestamp);
+            }
+        }
+        header.sequence_number = header.sequence_number.wrapping_add(self.seq_offset);
+        header.timestamp = header.timestamp.wrapping_add(self.ts_offset);
+        self.last = Some(Last {
+            src_ssrc: header.ssrc,
+            seq: header.sequence_number,
+            ts: header.timestamp,
+            at: now,
+        });
+    }
+}
+
 async fn ingest_loop(
     what: &str,
     track: &TrackLocalStaticRTP,
+    clock_rate: u32,
     sock: UdpSocket,
     mut on_packet: impl FnMut(usize),
 ) {
     let mut buf = vec![0u8; 65536];
     let mut first = true;
+    let mut continuity = Continuity::new(clock_rate);
+    let mut source = None;
     loop {
         let n = match sock.recv(&mut buf).await {
             Ok(n) => n,
@@ -396,7 +455,7 @@ async fn ingest_loop(
                 continue;
             }
         };
-        let packet = match webrtc::rtp::packet::Packet::unmarshal(&mut &buf[..n]) {
+        let mut packet = match webrtc::rtp::packet::Packet::unmarshal(&mut &buf[..n]) {
             Ok(p) => p,
             Err(e) => {
                 tracing::debug!("{what}: not RTP ({n} bytes): {e}");
@@ -404,6 +463,14 @@ async fn ingest_loop(
             }
         };
         on_packet(n);
+        if source.is_some_and(|s| s != packet.header.ssrc) {
+            tracing::info!(
+                "{what}: new source (ssrc={}), continuing for viewers",
+                packet.header.ssrc
+            );
+        }
+        source = Some(packet.header.ssrc);
+        continuity.apply(&mut packet.header, Instant::now());
         if first {
             tracing::info!(
                 "{what}: first RTP packet (pt={}, ssrc={})",
@@ -604,5 +671,54 @@ mod tests {
         }
         assert_eq!(stream.audio.as_ref().unwrap().bytes(), rtp.len() as u64);
         assert_eq!(stream.bytes(), 0, "audio does not count as video");
+    }
+
+    fn header(ssrc: u32, seq: u16, ts: u32) -> webrtc::rtp::header::Header {
+        webrtc::rtp::header::Header {
+            ssrc,
+            sequence_number: seq,
+            timestamp: ts,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn one_source_passes_through_unchanged() {
+        let mut c = Continuity::new(90_000);
+        let t = Instant::now();
+        for (seq, ts) in [(100u16, 5000u32), (101, 6500), (102, 8000)] {
+            let mut h = header(7, seq, ts);
+            c.apply(&mut h, t);
+            assert_eq!((h.sequence_number, h.timestamp), (seq, ts));
+        }
+    }
+
+    #[test]
+    fn a_new_source_continues_where_the_old_one_stopped() {
+        let mut c = Continuity::new(90_000);
+        let t = Instant::now();
+        let mut h = header(7, 60_000, 1_000_000);
+        c.apply(&mut h, t);
+        // New FFmpeg: other SSRC, random numbers far behind; 0.5 s later.
+        let mut h = header(9, 12, 33);
+        c.apply(&mut h, t + Duration::from_millis(500));
+        assert_eq!(h.sequence_number, 60_001);
+        assert_eq!(h.timestamp, 1_000_000 + 45_000);
+        // and the source's own steps are kept after that
+        let mut h = header(9, 13, 33 + 1500);
+        c.apply(&mut h, t + Duration::from_millis(517));
+        assert_eq!((h.sequence_number, h.timestamp), (60_002, 1_045_000 + 1500));
+    }
+
+    #[test]
+    fn numbers_wrap_around() {
+        let mut c = Continuity::new(48_000);
+        let t = Instant::now();
+        let mut h = header(1, u16::MAX, u32::MAX - 10);
+        c.apply(&mut h, t);
+        let mut h = header(2, 500, 7);
+        c.apply(&mut h, t + Duration::from_millis(20));
+        assert_eq!(h.sequence_number, 0);
+        assert_eq!(h.timestamp, (u32::MAX - 10).wrapping_add(960));
     }
 }

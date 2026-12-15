@@ -29,6 +29,12 @@ class FakeEngine:
         self.calls.append(("stop",))
         self.running = False
 
+    def apply(self, quality, method, webrtc_engine="mediamtx", per_player=False, audio=False):
+        self.calls.append(("apply", quality, method, webrtc_engine, per_player, audio))
+        if self.fail:
+            self.running = False
+            raise self.fail
+
     def check_and_recover(self):
         if not self.recover_ok:
             self.running = False
@@ -218,3 +224,31 @@ def test_v030_cleanup_pattern_matches_only_its_own_command():
     v030 = "systemd-inhibit --what=sleep --who=Prysm --why=Someone is watching the stream --mode=block sleep infinity"
     assert re.search(main.V030_SLEEP_BLOCK, v030)
     assert not re.search(main.V030_SLEEP_BLOCK, "systemd-inhibit --what=sleep --who=Steam --mode=block sleep 1")
+
+
+def test_apply_while_live_uses_the_saved_settings(decky):
+    async def scenario():
+        plugin = make_plugin()
+        await plugin.viewer_start()
+        await plugin.set_setting("viewer_quality", "1080p60")
+        return plugin, await plugin.viewer_apply()
+    plugin, result = run(scenario())
+    assert result == {"success": True}
+    assert plugin.engine.calls[-1] == ("apply", "1080p60", "mpegts", "rust", False, True)
+
+
+def test_apply_when_idle_does_nothing(decky):
+    plugin = make_plugin()
+    assert run(plugin.viewer_apply()) == {"success": True}
+    assert plugin.engine.calls == []
+
+
+def test_failed_apply_returns_to_idle_with_the_error(decky):
+    async def scenario():
+        plugin = make_plugin()
+        await plugin.viewer_start()
+        plugin.engine.fail = StartError("FFmpeg exited (1)")
+        return plugin, await plugin.viewer_apply()
+    plugin, result = run(scenario())
+    assert result == {"success": False, "error": "FFmpeg exited (1)"}
+    assert plugin.mode == "idle"
