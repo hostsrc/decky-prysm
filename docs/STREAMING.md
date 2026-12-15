@@ -99,8 +99,19 @@ YouTube). Pick one:
 1. In Prysm, start streaming.
 2. In OBS, add a **Browser** source with the URL `http://<deck-ip>:7770/?clean`. `?clean` shows only the video,
    with no buttons, and plays the sound right away.
-3. Set the size to the stream's (1280×720 for 720p) and tick **Control audio via OBS** so the sound shows up in
-   the OBS mixer.
+3. Tick **Control audio via OBS**: the sound then gets its own fader in the OBS mixer instead of playing through
+   the PC's speakers.
+4. Set the size to the stream's, or the picture gets black bars. A Steam Deck's screen is 16:10:
+
+   | Prysm quality | Browser Source size on a Steam Deck |
+   |---|---|
+   | 720p | 1152 × 720 |
+   | 1080p, 1440p or Native | 1280 × 800 |
+   | 480p | 768 × 480 |
+
+   On a 16:9 canvas, use `http://<deck-ip>:7770/?clean&fill` with a 16:9 size (1280×720 or 1920×1080) instead: it
+   fills the frame by cropping a little off the Deck's top and bottom. A Steam Machine on a 16:9 TV fits 16:9 sizes
+   as they are.
 
 For one PartyDeck player, use `?clean#p1`, `?clean#p2` and so on (video only).
 
@@ -112,8 +123,9 @@ milliseconds behind.
 `ffmpeg -i http://<deck-ip>:7770/stream -c copy gameplay.mkv` and press `q` to stop. The file has the Deck's own
 H.264 video and AAC sound, with no re-encoding.
 
-What we tested (December 2026): the `?clean` page, with sound, in Chrome (the engine inside OBS's Browser Source);
-the `ffmpeg` recording, with video and sound. The two OBS sources themselves weren't tested yet; reports are
+What we tested (December 2026): the Browser Source in OBS 32.2 on Windows with a Steam Deck (live picture; a
+1280×720 source shows the 16:10 Deck picture with side bars, hence the sizes above); the `?clean` page with
+sound in Chrome; the `ffmpeg` recording, with video and sound. The OBS Media Source wasn't tested yet; reports are
 welcome.
 
 For recording only, Steam's own **Game Recording** (Steam settings) also works, with sound, and needs no PC.

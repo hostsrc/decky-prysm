@@ -23,6 +23,7 @@ a.btn{text-decoration:none}
 .dbg.show{color:rgba(255,255,255,.85);background:rgba(0,0,0,.6);padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.08);pointer-events:auto}
 .dbg-toggle{position:fixed;bottom:14px;right:12px;z-index:20;padding:6px 12px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(255,255,255,.05);color:rgba(255,255,255,.4);font-size:.7rem;cursor:pointer}
 body.clean .bar,body.clean .btns,body.clean .dbg,body.clean .dbg-toggle{display:none}
+body.fill video{object-fit:cover}
 .dbg-toggle:hover{color:rgba(255,255,255,.7);background:rgba(255,255,255,.1)}
 </style>
 </head><body>
@@ -46,6 +47,7 @@ let dbgOn=false,player=null,startTime=Date.now(),bytesRecv=0;
 // ?clean (OBS Browser Source): only the video, with sound where the browser allows it.
 const CLEAN=new URLSearchParams(location.search).has('clean');
 if(CLEAN){document.body.classList.add('clean');v.muted=false}
+if(new URLSearchParams(location.search).has('fill'))document.body.classList.add('fill');
 
 function toggleDbg(){dbgOn=!dbgOn;dbg.className=dbgOn?'dbg show':'dbg'}
 
