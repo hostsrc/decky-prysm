@@ -77,6 +77,9 @@ If the picture doesn't appear, try **Engine: MediaMTX**, then **Method: MPEG-TS*
   of frames scored 91 instead of 72 (VMAF, 720p60). 720p60 averages 12 Mbit/s and uses less on calm scenes.
 - **Several viewers and streams.** The WebRTC viewer shows one stream or all of them in a grid. With PartyDeck
   split-screen, each player can get their own stream (`#p1`, `#p2`, …; **Per-player streams**, Rust engine).
+- **Sound.** Viewers hear what the Deck plays (**Stream audio**, on by default); they tap Unmute once.
+- **Ready for OBS.** Add `http://<deck-ip>:7770/?clean` as a Browser Source to stream or record with sound on
+  Twitch or YouTube; see [streaming and recording](docs/STREAMING.md#streaming-and-recording-obs-twitch-youtube).
 - **Keep awake while watched** (on by default). While someone is watching, Steam doesn't put the Deck to sleep.
 - **Tailscale and NetBird links** next to the local one, when the Deck is on those networks.
 - **Live status** in the panel: links, viewers, data sent, encoder. Capture restarts by itself if it fails.
@@ -118,6 +121,7 @@ Viewers tested: Chrome on a laptop, Safari on an iPhone and Chrome on Android, o
 | Keep awake while watched | With a viewer connected, Steam ignores its own suspend request (the screen stays on); with nobody watching, the Deck sleeps as usual |
 | Opening the QAM while streaming | 5 times in a row: capture kept running, viewers stayed connected |
 | Phones | iPhone (Safari) and Android (Chrome) play WebRTC + Rust smoothly |
+| Sound | With a test tone playing on the Deck: Opus over WebRTC (Rust and MediaMTX, 50 packets/s, 0 lost) and AAC over MPEG-TS, video still at 60 fps; a `ffmpeg -c copy` recording has both |
 | Viewer device without internet | Both viewer pages load nothing from the internet |
 | Per-player streams (PartyDeck) | 2 and 4 stand-in players (nested gamescope); real PartyDeck not yet |
 | Tailscale / NetBird links | Stand-in network interfaces; real VPNs not yet |
@@ -128,7 +132,8 @@ Viewers tested: Chrome on a laptop, Safari on an iPhone and Chrome on Android, o
 
 - **No password.** Anyone on the same network (or VPN) can open the viewer.
 - **First picture takes up to 2 s** on WebRTC (1 s on MPEG-TS): a new viewer waits for the next keyframe.
-- **No audio** yet: the stream is video only.
+- **Sound includes voice chat**: viewers hear everything the Deck plays. Turn **Stream audio** off to stream
+  video only. Per-player PartyDeck streams are video only.
 - **Keep awake while watched also holds off the power button's sleep** while someone watches; stop streaming
   first, or turn the toggle off.
 - **Per-player streams run at 30 fps**, and haven't been tested with real PartyDeck yet
@@ -158,7 +163,8 @@ covers the common cases. The logs are in `/tmp/prysm/` on the device (cleared at
 ```
 Steam Deck / Steam Machine (Game Mode)
 ┌──────────────────────────────────────────────────────────────────┐
-│  screen ─ kmsgrab ─ FFmpeg, GPU H.264 (VA-API)                   │
+│  screen ─ kmsgrab ─┐                                             │
+│  sound ─ PipeWire ─┴ FFmpeg: GPU H.264 (VA-API) + Opus/AAC       │
 │                        │                                         │
 │        ┌───────────────┼──────────────────────┐                  │
 │        ▼               ▼                      ▼                  │
@@ -170,7 +176,7 @@ Steam Deck / Steam Machine (Game Mode)
 │  Decky QAM panel: start/stop, settings, links, keep awake        │
 └───────────────────────────┬──────────────────────────────────────┘
                             │  TCP 7770: viewer page and signalling
-                            │  UDP 18189: WebRTC video
+                            │  UDP 18189: WebRTC video and sound
                             ▼
               any browser on the network or VPN
 ```
@@ -234,8 +240,9 @@ decky-prysm/
 - [x] Quality presets up to 1080p120, gameplay-tuned encoding
 - [x] Per-player streams for PartyDeck split-screen (#1), tested with stand-in players
 - [x] Tailscale and NetBird links, keep awake while watched
+- [x] Sound on every method, OBS-ready `?clean` view
+- [ ] Stream straight to Twitch/YouTube from the Deck (stream key in the QAM)
 - [ ] Real PartyDeck and VPN testing ([#22](https://github.com/hostsrc/decky-prysm/issues/22))
-- [ ] Audio streaming
 - [ ] HDR output (Steam Machine on an HDR TV): tone-map to SDR before encoding (#5)
 - [ ] Choose the display when two are connected (#6)
 - [ ] QR code for the viewer link
